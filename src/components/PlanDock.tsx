@@ -186,7 +186,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         <div
           className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)] will-change-transform ${
             exiting
-              ? "animate-out fade-out zoom-out-95 slide-out-to-bottom-2 duration-150 ease-in"
+              ? "animate-out fade-out zoom-out-95 slide-out-to-bottom-2 fill-mode-forwards duration-150 ease-in"
               : "animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200 ease-out"
           }`}
         >
