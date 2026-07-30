@@ -1,6 +1,6 @@
 # Spec 002 — AI Task Breakdown
 
-**Status:** Draft — awaiting Christian's review · **Roadmap:** M2 (MVP-closing feature) · **Date:** 2026-07-30
+**Status:** ✅ Validated V1–V7 (24/24 unit tests, live DeepSeek round-trips, Christian UAT) · **Roadmap:** M2 · **Date:** 2026-07-30
 **Traces:** mission.md (pillar 1, goals G2) · roadmap.md M2 · tech-stack.md (Vercel AI SDK + DeepSeek)
 
 ---
@@ -79,6 +79,6 @@ Streaming · multi-round chat · AI-assisted task editing · multiple lists · c
 
 ## Changes since approval
 
-- **2026-07-30 � F6 extended:** a tick that reaches the estimate now marks the task done and auto-attaches the next open task (ticks capped at the estimate; done tasks never double-count). Live validation showed the raw increment was invisible at completion.
-- **2026-07-30 � timer side-effects moved out of React state updaters** (StrictMode double-invokes them in dev, which double-logged every completion and double-ticked the attached task): completion effects now read a committed-state ref; restore effect is idempotent.
-- **2026-07-30 � 'new goal' now clears the saved plan:** startOver previously reset only dock-local UI state, so the old goal/tasks/active attachment persisted on screen and in storage (F5/F7 violated). It now calls onReplace('', []) (empty goal, no tasks, no attachment). Also: the dock mounts before task hydration, so reopening with a saved plan could show the goal stage; opening now prefers the tasks view when tasks exist and the goal draft is untouched.
+- **2026-07-30 � F6 extended:** a tick that reaches the estimate now marks the task done and auto-attaches the next open task (ticks capped at the estimate; done tasks never double-count). Live validation showed the raw increment was invisible at completion.
+- **2026-07-30 � timer side-effects moved out of React state updaters** (StrictMode double-invokes them in dev, which double-logged every completion and double-ticked the attached task): completion effects now read a committed-state ref; restore effect is idempotent.
+- **2026-07-30 � 'new goal' now clears the saved plan:** startOver previously reset only dock-local UI state, so the old goal/tasks/active attachment persisted on screen and in storage (F5/F7 violated). It now calls onReplace('', []) (empty goal, no tasks, no attachment). Also: the dock mounts before task hydration, so reopening with a saved plan could show the goal stage; opening now prefers the tasks view when tasks exist and the goal draft is untouched.
