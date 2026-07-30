@@ -14,7 +14,7 @@
 | — | **━━━ MVP LINE ━━━** | | | |
 | M2 | **AI task breakdown** (pillar 1) | specs/002-ai-task-breakdown.md | M | ✅ |
 | 🏁 | **MVP COMPLETE** — M0–M2 validated per SDD Step 4 | | | ✅ |
-| M3 | AI focus coach v1 (pillar 2) | specs/003-ai-focus-coach.md | M | ⬜ |
+| M3 | AI focus coach v1 (pillar 2) | specs/003-ai-focus-coach.md | M | ✅ |
 | M4 | Conversational planner (pillar 3) | specs/004-conversational-planner.md | L | ⬜ |
 
 > **Depth rule:** this table tracks *status*; the sections below define *scope*.
@@ -57,7 +57,7 @@
 **Out of scope:** streaming, chat, AI-assisted task editing.
 **Done means:** paste "write my thesis chapter" → 4–8 startable tasks, ≥ 80% usable (traces mission goal G2). 🏁 **MVP validated.**
 
-### M3 — AI focus coach v1 (pillar 2) ⬜ · spec 003
+### M3 — AI focus coach v1 (pillar 2) ✅ validated 2026-07-30 · spec 003
 **Goal:** the app starts feeling like it *knows* you.
 - Insights panel aggregates session history (focus time, completion rate, best hours)
 - One AI call converts those stats into 2–3 concrete, personal suggestions
@@ -87,4 +87,4 @@
 After **every** validated feature: update statuses here *before* writing the next spec,
 and revisit mission.md / tech-stack.md if the feature changed what we believe.
 
-*Change history: v1 initial draft. 2026-07-30 · M0 scaffold + M1 timer validated (spec 001, incl. UI redesign "quiet instrument") → statuses flipped to ✅. Mission/tech-stack unchanged — nothing we believed shifted. 2026-07-30 · M2 AI task breakdown validated (spec 002, V1–V7 incl. live DeepSeek round-trips) → 🏁 **MVP COMPLETE**. Tech-stack updated during the milestone: official `@ai-sdk/deepseek` provider replaces openai-compatible (DeepSeek has no json_schema outputs). Mission unchanged.*
+*Change history: v1 initial draft. 2026-07-30 · M0 scaffold + M1 timer validated (spec 001, incl. UI redesign "quiet instrument") → statuses flipped to ✅. Mission/tech-stack unchanged — nothing we believed shifted. 2026-07-30 · M2 AI task breakdown validated (spec 002, V1–V7 incl. live DeepSeek round-trips) → 🏁 **MVP COMPLETE**. Tech-stack updated during the milestone: official `@ai-sdk/deepseek` provider replaces openai-compatible (DeepSeek has no json_schema outputs). Mission unchanged. 2026-07-30 · M3 AI focus coach validated (spec 003, V1–V7: honesty gate zero-call, hand-verified stats, live insights citing real numbers, cache render; Christian rated an insight genuinely worth trying). Mission/tech-stack unchanged.*

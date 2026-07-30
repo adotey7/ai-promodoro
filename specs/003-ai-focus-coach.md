@@ -1,6 +1,6 @@
 # Spec 003 — AI Focus Coach
 
-**Status:** Draft — awaiting Christian's review · **Roadmap:** M3 (first post-MVP feature) · **Date:** 2026-07-30
+**Status:** ✅ Validated (V1–V7 passed, incl. live DeepSeek round-trip + Christian's rating) · **Roadmap:** M3 ✅ · **Date:** 2026-07-30
 **Traces:** mission.md (pillar 2, "the app starts feeling like it knows you") · roadmap.md M3 · tech-stack.md (Vercel AI SDK + DeepSeek via `@ai-sdk/deepseek`)
 
 ---
@@ -75,3 +75,7 @@
 6. Honesty: 4 focus sessions → gate closed; 5th → opens
 7. Parser: good insights JSON → 2–3 items; >3 → capped; off-contract → `ai_off_contract`; empty insights → treated as off-contract
 8. Cache: save → load round-trip; failed refresh preserves cache
+
+## Change history
+
+- 2026-07-30 · ✅ **Validated.** 39/39 tests green, clean build. Live: V1 honesty gate shows "0/5 focus sessions" with refresh disabled (zero AI calls) · V2 stats strip hand-verified against seeded 7-session log (175m/7d, streak 4, best ≈ 09–12; break entries excluded) · V3 three insights citing real numbers · V4 cache renders instantly after reload ("updated 1m ago") · 400 zod gate on `/api/coach` confirmed · V7 Christian's rating passed. Amended during dev: D5 buckets fixed (not rolling) — noted in decision log.
