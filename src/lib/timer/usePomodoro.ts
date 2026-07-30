@@ -1,0 +1,63 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { appendLog, loadState, saveState } from "@/lib/storage";
+import {
+  complete,
+  DEFAULT_DURATIONS,
+  initialState,
+  pause,
+  remainingMs,
+  reset,
+  restore,
+  start,
+  type Durations,
+  type TimerState,
+} from "./machine";
+
+const TICK_MS = 250;
+
+export function usePomodoro(overrides: Durations = DEFAULT_DURATIONS) {
+  const [state, setState] = useState<TimerState>(initialState);
+  const [now, setNow] = useState(() => Date.now());
+  const hydrated = useRef(false);
+
+  // F7/D5: restore persisted state after mount (server render always shows `initial`).
+  useEffect(() => {
+    const { state: restored, entry } = restore(loadState(), Date.now(), overrides);
+    if (entry) appendLog(entry); // interval completed while the page was closed
+    hydrated.current = true;
+    setState(restored);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (hydrated.current) saveState(state);
+  }, [state]);
+
+  // Tick: recompute from the clock (NF1 — never trust a counter), auto-complete at endsAt.
+  useEffect(() => {
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      setState((s) => {
+        const done = complete(s, t, overrides);
+        if (done) {
+          appendLog(done.entry); // D3: only natural completions are logged
+          return done.state;
+        }
+        return s;
+      });
+    }, TICK_MS);
+    return () => clearInterval(id);
+  }, [overrides]);
+
+  const startNow = useCallback(
+    () => setState((s) => start(s, Date.now(), overrides)),
+    [overrides],
+  );
+  const pauseNow = useCallback(() => setState((s) => pause(s, Date.now())), []);
+  const resetNow = useCallback(() => setState((s) => reset(s)), []);
+
+  return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow };
+}

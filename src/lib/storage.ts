@@ -1,0 +1,63 @@
+// The ONLY module allowed to touch persistence (tech-stack.md: the storage.ts seam).
+// Features never call localStorage directly — when cloud sync arrives, only this file changes.
+import type { CompletedInterval, TimerState } from "./timer/machine";
+
+export interface SessionLogEntry extends CompletedInterval {
+  id: string;
+}
+
+const LOG_KEY = "ai-pomodoro:log";
+const STATE_KEY = "ai-pomodoro:state";
+
+interface Backend {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+// In-memory fallback keeps Node/test environments working (no localStorage there).
+let memory: Record<string, string> = {};
+
+function backend(): Backend {
+  if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+  return {
+    getItem: (k) => memory[k] ?? null,
+    setItem: (k, v) => {
+      memory[k] = v;
+    },
+  };
+}
+
+export function loadLog(): SessionLogEntry[] {
+  try {
+    const raw = backend().getItem(LOG_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendLog(entry: CompletedInterval): SessionLogEntry {
+  const full: SessionLogEntry = { ...entry, id: crypto.randomUUID() };
+  const log = loadLog();
+  log.push(full);
+  backend().setItem(LOG_KEY, JSON.stringify(log));
+  return full;
+}
+
+export function saveState(state: TimerState): void {
+  backend().setItem(STATE_KEY, JSON.stringify(state));
+}
+
+export function loadState(): unknown {
+  try {
+    const raw = backend().getItem(STATE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function __clearMemoryForTests(): void {
+  memory = {};
+}

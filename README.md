@@ -34,3 +34,15 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Environment
+
+Create `.env.local` (gitignored) with your AI key:
+
+```nDEEPSEEK_API_KEY=sk-...   # from platform.deepseek.com
+```n
+Not needed until milestone M2 — the core timer (M1) is fully offline.
+
+## Spec-Driven Development
+
+This project is built with SDD. Constitution: `mission.md` / `tech-stack.md` / `roadmap.md`. Feature specs live in `specs/`.
