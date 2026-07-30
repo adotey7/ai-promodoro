@@ -93,3 +93,44 @@ export function parseInsights(raw: unknown): Insight[] {
   if (insights.length === 0) throw new ParserError("insights list must be non-empty");
   return insights.slice(0, MAX_INSIGHTS);
 }
+
+// --- Conversational planner (spec 004 F3) ------------------------------------
+//
+// One AI turn is either conversation or a proposal. Wire shape is a
+// discriminated union over `kind`; parseChatReply() normalizes proposals into
+// Task[] exactly like parseBreakdown (trim, clamp, ids per D3).
+
+export type ChatReply =
+  | { kind: "message"; text: string }
+  | { kind: "proposal"; text: string; tasks: Task[] };
+
+export const chatReplySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("message"), text: z.string().min(1).max(1200) }),
+  z.object({
+    kind: z.literal("proposal"),
+    text: z.string().min(1).max(1200),
+    tasks: z.array(apiTask).min(4).max(8),
+  }),
+]);
+
+export function parseChatReply(raw: unknown): ChatReply {
+  const r = chatReplySchema.safeParse(raw);
+  if (!r.success) throw new ParserError("AI reply does not match the chat contract");
+  if (r.data.kind === "message") {
+    const text = r.data.text.trim();
+    if (!text) throw new ParserError("chat message text must be non-empty");
+    return { kind: "message", text };
+  }
+  const tasks: Task[] = r.data.tasks.map((t) => {
+    const title = t.title.trim();
+    if (!title) throw new ParserError("task titles must be non-empty");
+    return {
+      id: crypto.randomUUID(),
+      title,
+      estPomodoros: clampEstimate(t.estPomodoros),
+      donePomodoros: 0,
+      done: false,
+    };
+  });
+  return { kind: "proposal", text: r.data.text.trim(), tasks };
+}

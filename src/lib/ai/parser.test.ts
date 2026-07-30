@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBreakdown, parseInsights, ParserError } from "./parser";
+import { parseBreakdown, parseChatReply, parseInsights, ParserError } from "./parser";
 
 const validTasks = {
   kind: "tasks",
@@ -119,3 +119,59 @@ describe("parseInsights ï¿½ spec 003 test #7", () => {
     }
   });
 });
+
+describe("parseChatReply — spec 004", () => {
+  const fourTasks = [
+    { title: "a", estPomodoros: 1 },
+    { title: "b", estPomodoros: 2 },
+    { title: "c", estPomodoros: 3 },
+    { title: "d", estPomodoros: 4 },
+  ];
+
+  it("#1 valid message ? typed message", () => {
+    expect(parseChatReply({ kind: "message", text: "When is this due?" })).toEqual({
+      kind: "message",
+      text: "When is this due?",
+    });
+  });
+
+  it("#1 valid proposal ? normalized Task[] (ids, zeroed counters)", () => {
+    const r = parseChatReply({ kind: "proposal", text: "Here's the plan:", tasks: fourTasks });
+    if (r.kind !== "proposal") throw new Error("expected proposal");
+    expect(r.text).toBe("Here's the plan:");
+    expect(r.tasks).toHaveLength(4);
+    for (const t of r.tasks) {
+      expect(t.id).toBeTruthy();
+      expect(t.donePomodoros).toBe(0);
+      expect(t.done).toBe(false);
+    }
+  });
+
+  it("#2 estimates clamped like spec 002 D3: 0 / 2.7 / 99 ? 1 / 3 / 4", () => {
+    const r = parseChatReply({
+      kind: "proposal",
+      text: "p",
+      tasks: [
+        { title: "a", estPomodoros: 0 },
+        { title: "b", estPomodoros: 2.7 },
+        { title: "c", estPomodoros: 99 },
+        { title: "d", estPomodoros: 2 },
+      ],
+    });
+    if (r.kind !== "proposal") throw new Error("expected proposal");
+    expect(r.tasks.map((t) => t.estPomodoros)).toEqual([1, 3, 4, 2]);
+  });
+
+  it("#1 off-contract shapes ? ParserError (5 shapes)", () => {
+    for (const bad of [
+      { kind: "unknown" },
+      { kind: "message" }, // missing text
+      { kind: "message", text: "" }, // empty text
+      { kind: "proposal", text: "p", tasks: [{ title: "x", estPomodoros: 1 }] }, // < 4 tasks
+      { kind: "proposal", text: "p", tasks: Array.from({ length: 9 }, (_, i) => ({ title: "t" + i, estPomodoros: 1 })) }, // > 8
+    ]) {
+      expect(() => parseChatReply(bad)).toThrow(ParserError);
+    }
+  });
+});
+
