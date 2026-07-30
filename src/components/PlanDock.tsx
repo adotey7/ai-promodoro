@@ -5,7 +5,7 @@
 // neutral Vercel-style minimalism — 1px neutral borders, bare inputs, text buttons,
 // no tints borrowed from the timer theme (the timer keeps its own identity).
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ArrowUp, Compass, ListChecks, Loader2, Play, X } from "lucide-react";
 import { parseChatReply, parseInsights, ParserError, type Insight } from "@/lib/ai/parser";
 import {
@@ -36,8 +36,23 @@ const primaryBtn =
   "rounded-md bg-white px-3 py-1.5 text-xs font-medium text-black transition-colors hover:bg-neutral-200 disabled:opacity-40";
 const ghostBtn = "text-xs text-neutral-400 transition-colors hover:text-white disabled:opacity-40";
 
-export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, onReplace, onToggle, onAttach }: Props) {
+// memo: the parent's timer ticks every second; the dock only re-renders when
+// its own props/state actually change.
+export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, onReplace, onToggle, onAttach }: Props) {
   const [open, setOpen] = useState(false);
+  // Exit animation plays via keyframes (compositor-driven, immune to the
+  // 1 Hz parent re-render), then a timeout unmounts deterministically —
+  // no transitionend/animationend dependency that reduced-motion could break.
+  const [exiting, setExiting] = useState(false);
+
+  function closeDock() {
+    if (!open || exiting) return;
+    setExiting(true);
+    window.setTimeout(() => {
+      setOpen(false);
+      setExiting(false);
+    }, 160);
+  }
   const [view, setView] = useState<"plan" | "coach">("plan");
   // Spec 004 D1/D5 — the plan tab IS the chat; transcript in memory only.
   const [thread, setThread] = useState<ThreadEntry[]>([]);
@@ -46,16 +61,6 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
-
-  // `shown` lags `open` so transitions can play both ways: the panel mounts
-  // hidden, flips visible on the next frame (enter), and on close it
-  // transitions back to hidden before unmounting (onTransitionEnd below).
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-    return () => cancelAnimationFrame(raf);
-  }, [open]);
 
   useEffect(() => {
     // Keep the composer-visible end of the thread in view as it grows.
@@ -177,13 +182,12 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
 
   return (
     <div className="fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-3">
-      {(open || shown) && (
+      {(open || exiting) && (
         <div
-          onTransitionEnd={(e) => {
-            if (e.target === e.currentTarget && !shown) setOpen(false);
-          }}
-          className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)] motion-safe:transition-[opacity,transform] motion-safe:duration-200 motion-safe:ease-out ${
-            shown ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-2 scale-[0.98]"
+          className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)] will-change-transform ${
+            exiting
+              ? "animate-out fade-out zoom-out-95 slide-out-to-bottom-2 duration-150 ease-in"
+              : "animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200 ease-out"
           }`}
         >
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
@@ -211,7 +215,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
               </button>
               <button
                 aria-label="Close plan"
-                onClick={() => setShown(false)}
+                onClick={closeDock}
                 className="text-neutral-500 transition-colors hover:text-white"
               >
                 <X className="size-3.5" />
@@ -478,7 +482,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       )}
 
       <button
-        onClick={() => (open ? setShown(false) : setOpen(true))}
+        onClick={() => (open ? closeDock() : setOpen(true))}
         className="flex items-center gap-2 rounded-full border border-neutral-800 bg-black/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-300 backdrop-blur transition-colors hover:border-neutral-600 hover:text-white"
       >
         <ListChecks className="size-3.5" />
@@ -486,7 +490,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       </button>
     </div>
   );
-}
+});
 
 function hourLabel(h: number): string {
   return String(h % 24).padStart(2, "0");
