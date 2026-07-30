@@ -142,7 +142,7 @@ function TimerScreen() {
                 variant="ghost"
                 aria-label="Reset interval"
                 onClick={resetNow}
-                className="text-neutral-400 hover:text-white"
+                className="text-neutral-400 hover:bg-neutral-900 hover:text-white"
               >
                 <RotateCcw className="mr-2 size-4" /> reset
               </Button>
@@ -162,7 +162,7 @@ function TimerScreen() {
                 variant="ghost"
                 aria-label="Reset interval"
                 onClick={resetNow}
-                className="text-neutral-400 hover:text-white"
+                className="text-neutral-400 hover:bg-neutral-900 hover:text-white"
               >
                 <RotateCcw className="mr-2 size-4" /> reset
               </Button>
