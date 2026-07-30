@@ -6,7 +6,7 @@
 // no tints borrowed from the timer theme (the timer keeps its own identity).
 
 import { useState } from "react";
-import { ListChecks, Loader2, X } from "lucide-react";
+import { ListChecks, Loader2, Play, X } from "lucide-react";
 import { parseBreakdown, ParserError } from "@/lib/ai/parser";
 import type { Task } from "@/lib/tasks/model";
 
@@ -16,6 +16,7 @@ interface Props {
   goal: string;
   tasksHavingList: Task[];
   activeTaskId: string | null;
+  focusMinutes: number;
   onReplace: (goal: string, tasks: Task[]) => void;
   onToggle: (id: string) => void;
   onAttach: (id: string | null) => void;
@@ -32,7 +33,7 @@ const primaryBtn =
   "rounded-md bg-white px-3 py-1.5 text-xs font-medium text-black transition-colors hover:bg-neutral-200 disabled:opacity-40";
 const ghostBtn = "text-xs text-neutral-400 transition-colors hover:text-white disabled:opacity-40";
 
-export function PlanDock({ goal, tasksHavingList, activeTaskId, onReplace, onToggle, onAttach }: Props) {
+export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, onReplace, onToggle, onAttach }: Props) {
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<Stage>(tasksHavingList.length > 0 ? "tasks" : "goal");
   const [draft, setDraft] = useState("");
@@ -195,27 +196,59 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, onReplace, onTog
                   return (
                     <li
                       key={task.id}
-                      className="flex items-center gap-3 border-b border-neutral-900 px-4 py-2.5 last:border-b-0"
+                      className="border-b border-neutral-900 px-4 py-2.5 last:border-b-0"
                     >
-                      <input
-                        type="checkbox"
-                        checked={task.done}
-                        onChange={() => onToggle(task.id)}
-                        aria-label={`Mark ${task.title} done`}
-                        className="size-3.5 shrink-0 accent-white"
-                      />
-                      <span className={`flex-1 truncate text-sm ${task.done ? "text-neutral-600 line-through" : "text-neutral-200"}`}>
-                        {task.title}
-                      </span>
-                      <span className="font-timer text-[11px] tabular-nums text-neutral-500">
-                        {task.donePomodoros}/{task.estPomodoros}
-                      </span>
-                      <button
-                        onClick={() => onAttach(isActive ? null : task.id)}
-                        className={`text-xs transition-colors ${isActive ? "text-white" : "text-neutral-500 hover:text-white"}`}
-                      >
-                        {isActive ? "attached" : "focus"}
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={task.done}
+                          onChange={() => onToggle(task.id)}
+                          aria-label={`Mark ${task.title} done`}
+                          className="size-3.5 shrink-0 accent-white"
+                        />
+                        <span className={`flex-1 truncate text-sm ${task.done ? "text-neutral-600 line-through" : "text-neutral-200"}`}>
+                          {task.title}
+                        </span>
+                        {!task.done && (
+                          <button
+                            onClick={() => onAttach(isActive ? null : task.id)}
+                            aria-label={isActive ? `Detach ${task.title} from the timer` : `Focus on ${task.title}`}
+                            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 font-timer text-[10px] uppercase tracking-[0.15em] transition-colors ${
+                              isActive
+                                ? "bg-white text-black"
+                                : "border border-neutral-700 text-neutral-300 hover:border-neutral-300 hover:bg-white hover:text-black"
+                            }`}
+                          >
+                            {isActive ? (
+                              <>
+                                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                                focusing
+                              </>
+                            ) : (
+                              <>
+                                <Play className="size-2.5" fill="currentColor" />
+                                focus
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      {!task.done && (
+                        <div
+                          className="mt-1.5 flex items-center gap-1 pl-7"
+                          aria-label={`${task.donePomodoros} of ${task.estPomodoros} pomodoros done`}
+                        >
+                          {Array.from({ length: task.estPomodoros }, (_, i) => (
+                            <span
+                              key={i}
+                              className={`h-1 w-3.5 rounded-full ${i < task.donePomodoros ? "bg-white" : "bg-neutral-700"}`}
+                            />
+                          ))}
+                          <span className="ml-1 font-timer text-[10px] tabular-nums text-neutral-500">
+                            ≈{task.estPomodoros * focusMinutes}m
+                          </span>
+                        </div>
+                      )}
                     </li>
                   );
                 })}

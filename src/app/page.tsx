@@ -15,11 +15,11 @@ import {
 import { usePomodoro } from "@/lib/timer/usePomodoro";
 import { useTasks } from "@/lib/tasks/useTasks";
 
-// Purely typographic identity (F5/V6): the phase word changes, chrome never does.
-const WORD: Record<Phase, string> = {
-  focus: "focus",
-  break: "break",
-  "long-break": "long break",
+// Typographic identity + phase accent (F5/V6): the color changes, chrome never does.
+const PHASE_UI: Record<Phase, { word: string; text: string; ring: string; dot: string; glow: string }> = {
+  focus: { word: "focus", text: "text-rose-300", ring: "text-rose-400", dot: "bg-rose-400", glow: "bg-rose-500/10" },
+  break: { word: "break", text: "text-emerald-300", ring: "text-emerald-400", dot: "bg-emerald-400", glow: "bg-emerald-500/10" },
+  "long-break": { word: "long break", text: "text-sky-300", ring: "text-sky-400", dot: "bg-sky-400", glow: "bg-sky-500/10" },
 };
 
 const RING_R = 150;
@@ -42,6 +42,7 @@ function TimerScreen() {
   const planned = durationFor(state.phase, durations);
   const progress = Math.min(1, Math.max(0, 1 - remaining / planned));
   const inCycle = state.focusCount % 4 === 0 && state.focusCount > 0 ? 4 : state.focusCount % 4;
+  const p = PHASE_UI[state.phase];
 
   // F8
   useEffect(() => {
@@ -58,17 +59,27 @@ function TimerScreen() {
           state.status === "paused" ? "opacity-50" : ""
         }`}
       >
-        <h1 className="font-timer text-sm uppercase tracking-[0.3em] text-neutral-400">
-          {WORD[state.phase]}
+        <h1 className={`font-timer text-sm uppercase tracking-[0.3em] transition-colors duration-700 ${p.text}`}>
+          {p.word}
         </h1>
 
         {/* F6: the attached task rides along, but the timer never needs it (F8) */}
-        <p className="h-4 max-w-xs truncate text-center font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-500">
-          {tasks.active ? `${tasks.active.donePomodoros}/${tasks.active.estPomodoros} · ${tasks.active.title}` : ""}
+        <p className={`h-4 max-w-xs truncate text-center font-timer text-[11px] uppercase tracking-[0.25em] transition-colors duration-700 ${
+          tasks.active ? p.text : "text-neutral-500"
+        }`}>
+          {tasks.active
+            ? `${tasks.active.donePomodoros}/${tasks.active.estPomodoros} · ${tasks.active.title}`
+            : tasks.list.tasks.length > 0
+              ? "no task attached — pick one from plan"
+              : ""}
         </p>
 
         <div>
           <div className="relative grid size-[320px] place-items-center md:size-[400px]">
+            <div
+              className={`absolute -inset-10 rounded-full blur-3xl transition-colors duration-1000 ${p.glow}`}
+              aria-hidden="true"
+            />
             <svg viewBox="0 0 340 340" className="absolute inset-0 size-full -rotate-90 text-neutral-800">
               <circle
                 cx="170" cy="170" r={RING_R} fill="none"
@@ -76,7 +87,7 @@ function TimerScreen() {
               />
               <circle
                 cx="170" cy="170" r={RING_R} fill="none"
-                className="text-white transition-[stroke-dashoffset] duration-300 ease-linear"
+                className={`${p.ring} transition-[stroke-dashoffset,color] duration-300 ease-linear`}
                 stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
                 strokeDasharray={RING_C}
                 strokeDashoffset={RING_C * (1 - progress)}
@@ -94,7 +105,7 @@ function TimerScreen() {
                 {[0, 1, 2, 3].map((i) => (
                   <span
                     key={i}
-                    className={`size-1 rounded-full ${i < inCycle ? "bg-white" : "bg-neutral-700"}`}
+                    className={`size-1 rounded-full transition-colors duration-700 ${i < inCycle ? p.dot : "bg-neutral-700"}`}
                   />
                 ))}
               </div>
@@ -164,6 +175,7 @@ function TimerScreen() {
         goal={tasks.list.goal}
         tasksHavingList={tasks.list.tasks}
         activeTaskId={tasks.list.activeTaskId}
+        focusMinutes={Math.max(1, Math.round(durations.focusMs / 60_000))}
         onReplace={tasks.replace}
         onToggle={tasks.toggle}
         onAttach={tasks.attach}
