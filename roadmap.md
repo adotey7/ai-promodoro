@@ -15,7 +15,7 @@
 | M2 | **AI task breakdown** (pillar 1) | specs/002-ai-task-breakdown.md | M | ✅ |
 | 🏁 | **MVP COMPLETE** — M0–M2 validated per SDD Step 4 | | | ✅ |
 | M3 | AI focus coach v1 (pillar 2) | specs/003-ai-focus-coach.md | M | ✅ |
-| M4 | Conversational planner (pillar 3) | specs/004-conversational-planner.md | L | ⬜ |
+| M4 | Conversational planner (pillar 3) | specs/004-conversational-planner.md | L | ✅ |
 
 > **Depth rule:** this table tracks *status*; the sections below define *scope*.
 > Full acceptance criteria/edge cases are deliberately NOT here — they live in the
@@ -66,7 +66,7 @@
 **Out of scope:** proactive nudges, mid-session coaching, notifications.
 **Done means:** Christian rates ≥ 1 suggestion as genuinely worth trying.
 
-### M4 — Conversational planner (pillar 3) ⬜ · spec 004
+### M4 — Conversational planner (pillar 3) ✅ validated 2026-07-30 · spec 004
 **Goal:** chat your day into existence.
 - Multi-turn chat panel backed by DeepSeek
 - AI proposes tasks/time blocks; one click applies them to your plan
@@ -87,4 +87,4 @@
 After **every** validated feature: update statuses here *before* writing the next spec,
 and revisit mission.md / tech-stack.md if the feature changed what we believe.
 
-*Change history: v1 initial draft. 2026-07-30 · M0 scaffold + M1 timer validated (spec 001, incl. UI redesign "quiet instrument") → statuses flipped to ✅. Mission/tech-stack unchanged — nothing we believed shifted. 2026-07-30 · M2 AI task breakdown validated (spec 002, V1–V7 incl. live DeepSeek round-trips) → 🏁 **MVP COMPLETE**. Tech-stack updated during the milestone: official `@ai-sdk/deepseek` provider replaces openai-compatible (DeepSeek has no json_schema outputs). Mission unchanged. 2026-07-30 · M3 AI focus coach validated (spec 003, V1–V7: honesty gate zero-call, hand-verified stats, live insights citing real numbers, cache render; Christian rated an insight genuinely worth trying). Mission/tech-stack unchanged.*
+*Change history: v1 initial draft. 2026-07-30 · M0 scaffold + M1 timer validated (spec 001, incl. UI redesign "quiet instrument") → statuses flipped to ✅. Mission/tech-stack unchanged — nothing we believed shifted. 2026-07-30 · M2 AI task breakdown validated (spec 002, V1–V7 incl. live DeepSeek round-trips) → 🏁 **MVP COMPLETE**. Tech-stack updated during the milestone: official `@ai-sdk/deepseek` provider replaces openai-compatible (DeepSeek has no json_schema outputs). Mission unchanged. 2026-07-30 · M3 AI focus coach validated (spec 003, V1–V7: honesty gate zero-call, hand-verified stats, live insights citing real numbers, cache render; Christian rated an insight genuinely worth trying). Mission/tech-stack unchanged. 2026-07-30 · M4 conversational planner validated (spec 004, V1–V5 live: turn-1 proposal, pushback → revised card, wholesale apply, plan persistence w/ memory-only transcript, zero-call reload; V8 Christian UAT: real JW-meetings plan negotiated → applied → attached → focus session run; post-spec polish: de-stacked dock UX, keyframe animations, 1Hz-render memo fix, exit-fill flicker fix). All three mission pillars now shipped. Mission/tech-stack unchanged.*

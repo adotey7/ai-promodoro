@@ -1,6 +1,6 @@
 # Spec 004 — Conversational Planner
 
-**Status:** Draft — awaiting Christian's review · **Roadmap:** M4 (pillar 3, "conversational planner") · **Date:** 2026-07-30
+**Status:** ✅ Validated (V1–V5 live incl. real DeepSeek round-trips + V8 Christian UAT; V6/V7 share the proven spec 002/003 error-ladder code path) · **Roadmap:** M4 (pillar 3, "conversational planner") · **Date:** 2026-07-30
 **Traces:** mission.md pillar 3 · roadmap.md M4 · tech-stack.md (Vercel AI SDK + DeepSeek) · supersedes spec 002's Q&A interview stages **inside the plan tab** (the task model, timer tick, persistence, and `/api/breakdown`'s parser discipline all stay)
 
 ---
@@ -76,3 +76,8 @@
 6. Prompt assembly: system + transcript order + current plan snapshot appended
 7. storage test list unchanged (no new keys)
 8. Apply path reuses spec 002 replaceList semantics wholesale (regression: ticking works)
+
+## Change history
+
+- **2026-07-30 · Validated.** V1 (turn-1 proposal for a clear goal, D4), V2 (per-task `N🍅 ≈Xm` + total line at 25m focus), V3 (pushback "main body is bigger, 3-part essay" → revised 7-task card; old card superseded/dimmed, D3), V4 (apply → wholesale replace + `APPLIED ✓` + pinned list) and V5 (reload: plan persisted from storage, transcript gone per D5, zero AI calls) all verified live against the real DeepSeek API. API gates probed via curl: 400 zod gate + 200 happy path. V8 Christian UAT: planned JW meeting prep via chat, pushed back on estimates, applied, attached first task, ran a real focus session — approved.
+- **Post-spec polish (same day, house UX pass):** applied/superseded proposal cards collapse to one-line receipts (the pinned list is the single source of truth — kills the "stacked wall" after apply); task rows single-line with inline 🍅 dots; `new goal` moved into header; duplicate "thinking" bar removed; dock open/close animated with compositor keyframes (tw-animate-css), timed unmount instead of transitionend; `memo(PlanDock)` stops 1 Hz timer re-renders; exit flicker fixed via `fill-mode-forwards` (measured: opacity 1→0.00→unmount, no flash-back).
