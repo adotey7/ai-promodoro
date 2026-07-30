@@ -14,6 +14,7 @@ import {
 } from "@/lib/timer/machine";
 import { usePomodoro } from "@/lib/timer/usePomodoro";
 import { useTasks } from "@/lib/tasks/useTasks";
+import { chime, notifyCompletion, requestNotifyPermission, unlockAudio } from "@/lib/cue";
 
 // Typographic identity + phase accent (F5/V6): the color changes, chrome never does.
 const PHASE_UI: Record<Phase, { word: string; text: string; ring: string; dot: string; glow: string }> = {
@@ -33,10 +34,20 @@ function TimerScreen() {
   const onLogged = useCallback(
     (entry: CompletedInterval) => {
       if (entry.type === "focus") tasks.tickActive();
+      chime();
+      notifyCompletion(entry.type);
     },
     [tasks.tickActive],
   );
   const { state, remaining, startNow, pauseNow, resetNow } = usePomodoro(durations, onLogged);
+
+  // Spec 005 D2: the start/resume click is the user gesture that unlocks the
+  // AudioContext and (once per session) asks for notification permission.
+  const startWithCues = useCallback(() => {
+    unlockAudio();
+    requestNotifyPermission();
+    startNow();
+  }, [startNow]);
 
   const time = formatMMSS(remaining);
   const planned = durationFor(state.phase, durations);
@@ -122,7 +133,7 @@ function TimerScreen() {
             <Button
               variant="outline"
               aria-label={`Start ${state.phase}`}
-              onClick={startNow}
+              onClick={startWithCues}
               className="size-16 rounded-full border border-neutral-700 bg-transparent text-white hover:border-neutral-400 hover:bg-neutral-900"
             >
               <Play className="size-6 translate-x-0.5" />
@@ -153,7 +164,7 @@ function TimerScreen() {
               <Button
                 variant="outline"
                 aria-label="Resume"
-                onClick={startNow}
+                onClick={startWithCues}
                 className="size-16 rounded-full border border-neutral-700 bg-transparent text-white hover:border-neutral-400 hover:bg-neutral-900"
               >
                 <Play className="size-6 translate-x-0.5" />
