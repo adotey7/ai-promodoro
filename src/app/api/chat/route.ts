@@ -4,7 +4,7 @@
 // output is re-validated through parseChatReply before replying.
 
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { generateObject } from "ai";
+import { generateObject, NoObjectGeneratedError } from "ai";
 import { chatReplySchema, parseChatReply, ParserError } from "@/lib/ai/parser";
 import { guardRequest } from "@/lib/guard";
 import { z } from "zod";
@@ -82,7 +82,11 @@ export async function POST(req: Request) {
     // Second gate — normalize (clamp estimates, assign ids) before the client sees it.
     return Response.json(parseChatReply(object));
   } catch (err) {
-    if (err instanceof ParserError) return jsonError(422, "ai_off_contract");
+    // F3: anything off-contract (SDK validation failure or parser rejection)
+    // is a retryable 422, not a provider outage.
+    if (err instanceof ParserError || err instanceof NoObjectGeneratedError) {
+      return jsonError(422, "ai_off_contract");
+    }
     const aborted = err instanceof Error && err.name === "AbortError";
     return jsonError(aborted ? 504 : 502, aborted ? "ai_timeout" : "ai_unavailable");
   }
