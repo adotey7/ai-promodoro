@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "^3.0.17",
+    "@ai-sdk/deepseek": "^3.0.16",
     "@base-ui/react": "^1.6.0",
     "ai": "^7.0.42",
     "class-variance-authority": "^0.7.1",

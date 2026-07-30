@@ -2,7 +2,7 @@
 // Contract: { questions } XOR { tasks } replies; everything is re-validated
 // server-side through parseBreakdown before reaching the client (NF3).
 
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createDeepSeek } from "@ai-sdk/deepseek";
 import { generateObject } from "ai";
 import { breakdownSchema, parseBreakdown, ParserError } from "@/lib/ai/parser";
 
@@ -16,11 +16,10 @@ Rules:
 - Otherwise emit 4–8 tasks the user can literally start in the next minute. Each starts with a verb, fits the scope of ONE sitting, and has estPomodoros as a whole number 1–4 (a task bigger than 4 must be split instead).
 - When the user has answered questions, always emit the breakdown — never ask more questions.`;
 
-const deepseek = createOpenAICompatible({
-  name: "deepseek",
-  baseURL: "https://api.deepseek.com",
-  apiKey: process.env.DEEPSEEK_API_KEY,
-});
+// Official provider (baseURL defaults to https://api.deepseek.com).
+// DeepSeek has no native json_schema mode — in auto mode the SDK injects the
+// schema into the system message, which works cleanly against the live API.
+const deepseek = createDeepSeek({ apiKey: process.env.DEEPSEEK_API_KEY });
 
 type Mode = "interview" | "final";
 
