@@ -1,6 +1,6 @@
 # Spec 005 — Session cues & installability (polish pass)
 
-**Status:** Draft · **Roadmap:** post-MVP polish (roadmap "Future candidates" F1-adjacent) · **Date:** 2026-07-30
+**Status:** ✅ Validated 2026-07-30 (V1–V4) · **Roadmap:** post-MVP polish · **Date:** 2026-07-30
 
 ## User story
 
@@ -54,3 +54,10 @@ Christian starts a focus session and switches to his study material, tab in the 
 2. `chime()` no-ops without AudioContext; `notifyCompletion()` no-ops without Notification or when permission !== "granted"
 3. Permission request fires at most once per session and only from the start gesture
 4. Regression: existing timer/machine/task suites green untouched
+
+## Change history
+
+- **V1 (suite):** 55/55 green — 5 new cue tests (copy per phase, node-env no-ops, denied/default never notify, granted → tagged notification, permission asked ≤ once). Existing 50 untouched and green.
+- **V2 (live quick-durations page, real page untouched):** focus 4s → break 2s cycled with cues wired in `onLogged`; no console errors; phase/title transition confirmed via canvas read.
+- **V3 (installability):** `/manifest.webmanifest` 200 with correct name/theme/icons; `/icon-192.png` and `/icon-512.png` 200. No service worker per D3.
+- **V4 (Christian UAT):** start gesture → permission prompt → completion chime + notification confirmed working; install prompt available.
