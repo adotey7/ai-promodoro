@@ -123,7 +123,9 @@ export async function consumeDailyBudget(
   const retryAfter = Math.max(1, Math.ceil((midnight - nowMs) / 1000));
   const day = new Date(nowMs).toISOString().slice(0, 10);
   try {
-    const key = `ai-budget:${day}:${ip}`;
+    // Key is app-namespaced so one shared Upstash db can host several projects
+    // safely; keys self-delete at UTC midnight via EXPIREAT.
+    const key = `aipomo:budget:${day}:${ip}`;
     const count = await store.incr(key);
     if (count === 1) await store.expireat(key, Math.ceil(midnight / 1000));
     return { limited: count > limit, retryAfter };
