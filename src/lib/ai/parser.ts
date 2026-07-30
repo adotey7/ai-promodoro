@@ -62,3 +62,34 @@ export function parseBreakdown(raw: unknown): BreakdownResult {
   });
   return { kind: "tasks", tasks };
 }
+
+// --- Coach insights (spec 003 F4) --------------------------------------------
+
+export interface Insight {
+  title: string;
+  detail: string;
+}
+
+export const insightSchema = z.object({
+  kind: z.literal("insights"),
+  insights: z
+    .array(z.object({ title: z.string(), detail: z.string() }))
+    .min(1)
+    .max(6),
+});
+
+export const MAX_INSIGHTS = 3; // D6: one habit change at a time
+
+export function parseInsights(raw: unknown): Insight[] {
+  const r = insightSchema.safeParse(raw);
+  if (!r.success) throw new ParserError("AI reply does not match the insights contract");
+  const insights: Insight[] = [];
+  for (const i of r.data.insights) {
+    const title = i.title.trim();
+    const detail = i.detail.trim();
+    if (!title || !detail) throw new ParserError("insights must have non-empty title and detail");
+    insights.push({ title, detail });
+  }
+  if (insights.length === 0) throw new ParserError("insights list must be non-empty");
+  return insights.slice(0, MAX_INSIGHTS);
+}

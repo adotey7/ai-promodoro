@@ -2,14 +2,22 @@
 // Features never call localStorage directly — when cloud sync arrives, only this file changes.
 import type { TaskListState } from "./tasks/model";
 import type { CompletedInterval, TimerState } from "./timer/machine";
+import type { Insight } from "./ai/parser";
 
 export interface SessionLogEntry extends CompletedInterval {
   id: string;
 }
 
+/** Spec 003 F5 — last good insight set + when it was generated. */
+export interface CoachCache {
+  generatedAt: number;
+  insights: Insight[];
+}
+
 const LOG_KEY = "ai-pomodoro:log";
 const STATE_KEY = "ai-pomodoro:state";
 const TASKS_KEY = "ai-pomodoro:tasks"; // spec 002 F7
+const COACH_KEY = "ai-pomodoro:coach"; // spec 003 F5
 
 interface Backend {
   getItem(key: string): string | null;
@@ -71,6 +79,28 @@ export function loadTasks(): unknown {
 
 export function saveTasks(state: TaskListState): void {
   backend().setItem(TASKS_KEY, JSON.stringify(state));
+}
+
+export function saveCoachCache(cache: CoachCache): void {
+  backend().setItem(COACH_KEY, JSON.stringify(cache));
+}
+
+/** Junk in → null out (same defensive posture as restoreTaskList). */
+export function loadCoachCache(): CoachCache | null {
+  try {
+    const raw = backend().getItem(COACH_KEY);
+    const c = raw ? (JSON.parse(raw) as Partial<CoachCache> | null) : null;
+    if (!c || typeof c.generatedAt !== "number" || !Array.isArray(c.insights)) return null;
+    const insights: Insight[] = [];
+    for (const i of c.insights as Partial<Insight>[]) {
+      if (typeof i?.title === "string" && typeof i?.detail === "string" && i.title && i.detail) {
+        insights.push({ title: i.title, detail: i.detail });
+      }
+    }
+    return insights.length > 0 ? { generatedAt: c.generatedAt, insights } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function __clearMemoryForTests(): void {

@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { appendLog, loadLog, loadState, saveState, __clearMemoryForTests } from "./storage";
+import {
+  appendLog,
+  loadCoachCache,
+  loadLog,
+  loadState,
+  saveCoachCache,
+  saveState,
+  __clearMemoryForTests,
+} from "./storage";
 import { initialState, start, DEFAULT_DURATIONS } from "./timer/machine";
 
 beforeEach(() => __clearMemoryForTests());
@@ -24,5 +32,18 @@ describe("storage — spec 001 test list", () => {
   it("corrupt data degrades gracefully", () => {
     expect(loadLog()).toEqual([]);
     expect(loadState()).toBeNull();
+  });
+});
+
+describe("coach cache (spec 003 test #8)", () => {
+  it("save ? load round-trips; empty/junk ? null", () => {
+    const cache = {
+      generatedAt: 1722360000000,
+      insights: [{ title: "Guard the morning", detail: "You focus best 09�12." }],
+    };
+    saveCoachCache(cache);
+    expect(loadCoachCache()).toEqual(cache);
+    saveCoachCache({ generatedAt: 1, insights: [] });
+    expect(loadCoachCache()).toBeNull();
   });
 });

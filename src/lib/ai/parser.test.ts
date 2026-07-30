@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBreakdown, ParserError } from "./parser";
+import { parseBreakdown, parseInsights, ParserError } from "./parser";
 
 const validTasks = {
   kind: "tasks",
@@ -83,5 +83,39 @@ describe("parseBreakdown — tasks", () => {
         tasks: Array.from({ length: 9 }, (_, i) => ({ title: `t${i}`, estPomodoros: 1 })),
       }),
     ).toThrow(ParserError);
+  });
+});
+
+describe("parseInsights � spec 003 test #7", () => {
+  const good = {
+    kind: "insights",
+    insights: [
+      { title: "Guard the morning", detail: "4 of 6 sessions started 09�12 � schedule hard work then." },
+      { title: "Shorter lists", detail: "You ticked 5 of 12 planned pomodoros last week � cut scope." },
+    ],
+  };
+
+  it("valid payload ? typed insights", () => {
+    expect(parseInsights(good)).toEqual(good.insights);
+  });
+
+  it("more than 3 insights ? capped at 3", () => {
+    const many = {
+      kind: "insights",
+      insights: Array.from({ length: 5 }, (_, i) => ({ title: `t${i}`, detail: `d${i}` })),
+    };
+    expect(parseInsights(many)).toHaveLength(3);
+  });
+
+  it("off-contract shapes throw ParserError", () => {
+    for (const bad of [
+      { kind: "tasks", tasks: [] },
+      { kind: "insights", insights: [] },
+      { kind: "insights", insights: [{ title: "x", detail: "" }] },
+      { kind: "insights" },
+      null,
+    ]) {
+      expect(() => parseInsights(bad)).toThrow(ParserError);
+    }
   });
 });

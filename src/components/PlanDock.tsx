@@ -5,9 +5,11 @@
 // neutral Vercel-style minimalism — 1px neutral borders, bare inputs, text buttons,
 // no tints borrowed from the timer theme (the timer keeps its own identity).
 
-import { useState } from "react";
-import { ListChecks, Loader2, Play, X } from "lucide-react";
-import { parseBreakdown, ParserError } from "@/lib/ai/parser";
+import { useEffect, useState } from "react";
+import { Compass, ListChecks, Loader2, Play, X } from "lucide-react";
+import { parseBreakdown, parseInsights, ParserError, type Insight } from "@/lib/ai/parser";
+import { computeStats, MIN_SESSIONS_FOR_COACH, type CoachStats } from "@/lib/coach/stats";
+import { loadCoachCache, loadLog, saveCoachCache, type CoachCache } from "@/lib/storage";
 import type { Task } from "@/lib/tasks/model";
 
 type Stage = "goal" | "questions" | "tasks";
@@ -35,12 +37,59 @@ const ghostBtn = "text-xs text-neutral-400 transition-colors hover:text-white di
 
 export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, onReplace, onToggle, onAttach }: Props) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"plan" | "coach">("plan");
   const [stage, setStage] = useState<Stage>(tasksHavingList.length > 0 ? "tasks" : "goal");
   const [draft, setDraft] = useState("");
   const [answers, setAnswers] = useState("");
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Coach (spec 003): stats recomputed whenever the coach view is opened;
+  // insights come from cache first and only refresh on an explicit click (D4).
+  const [stats, setStats] = useState<CoachStats | null>(null);
+  const [cache, setCache] = useState<CoachCache | null>(null);
+
+  useEffect(() => {
+    const c = loadCoachCache();
+    if (c) setCache(c);
+  }, []);
+
+  useEffect(() => {
+    if (view === "coach" && open) {
+      setStats(computeStats(loadLog(), { goal, tasks: tasksHavingList, activeTaskId }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
+  }, [view, open]);
+
+  async function refreshCoach(current: CoachStats) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stats: current }),
+      });
+      const body: unknown = await res.json();
+      if (!res.ok) {
+        setError(
+          typeof body === "object" && body !== null && "error" in body
+            ? String((body as { error: unknown }).error)
+            : "ai_unavailable",
+        );
+        return;
+      }
+      const insights: Insight[] = parseInsights(body); // client-side gate too
+      const next = { generatedAt: Date.now(), insights };
+      setCache(next); // F6: failures above never touch the cache
+      saveCoachCache(next);
+    } catch (err) {
+      setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function callBreakdown(targetGoal: string, mode: "interview" | "final", answerText?: string) {
     setBusy(true);
@@ -78,7 +127,8 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
   }
 
   function retry() {
-    if (stage === "questions" && exchange) void callBreakdown(exchange.goal, "final", answers || "(skipped)");
+    if (view === "coach" && stats) void refreshCoach(stats);
+    else if (stage === "questions" && exchange) void callBreakdown(exchange.goal, "final", answers || "(skipped)");
     else if (draft.trim()) void callBreakdown(draft.trim(), "interview");
     else setError(null);
   }
@@ -97,9 +147,20 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       {open && (
         <div className="w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)]">
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
-            <span className="flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-400">
-              <ListChecks className="size-3" /> plan
-            </span>
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => setView("plan")}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "plan" ? "text-white" : "text-neutral-500 hover:text-neutral-300"}`}
+              >
+                <ListChecks className="size-3" /> plan
+              </button>
+              <button
+                onClick={() => setView("coach")}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "coach" ? "text-white" : "text-neutral-500 hover:text-neutral-300"}`}
+              >
+                <Compass className="size-3" /> coach
+              </button>
+            </div>
             <button
               aria-label="Close plan"
               onClick={() => setOpen(false)}
@@ -124,7 +185,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
             </div>
           )}
 
-          {stage === "goal" && (
+          {view === "plan" && stage === "goal" && (
             <form
               className="px-4 pb-3 pt-2"
               onSubmit={(e) => {
@@ -149,7 +210,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
             </form>
           )}
 
-          {stage === "questions" && exchange && (
+          {view === "plan" && stage === "questions" && exchange && (
             <form
               className="flex flex-col px-4 pb-3 pt-2"
               onSubmit={(e) => {
@@ -188,7 +249,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
             </form>
           )}
 
-          {stage === "tasks" && (
+          {view === "plan" && stage === "tasks" && (
             <div>
               <p className="truncate px-4 pt-2 font-timer text-[11px] text-neutral-500">{goal}</p>
               <ul className="mt-1 max-h-72 overflow-y-auto">
@@ -261,6 +322,69 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
               </div>
             </div>
           )}
+
+          {view === "coach" && stats && (
+            <div className="px-4 py-3">
+              {(stats.allTimeFocusSessions < MIN_SESSIONS_FOR_COACH || !cache) && (
+                <div className="pb-2">
+                  {stats.allTimeFocusSessions < MIN_SESSIONS_FOR_COACH ? (
+                    // F3: the honesty gate — no insight without data, no API call either
+                    <p className="font-timer text-xs text-neutral-400">
+                      {stats.allTimeFocusSessions}/{MIN_SESSIONS_FOR_COACH} focus sessions —{" "}
+                      {MIN_SESSIONS_FOR_COACH - stats.allTimeFocusSessions} more until I have
+                      something worth saying.
+                    </p>
+                  ) : (
+                    <p className="font-timer text-xs text-neutral-500">
+                      enough data — press refresh for your first read
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-timer text-[11px] tabular-nums text-neutral-500">
+                <span>{Math.round(stats.focusMinutes7d)}m · 7d</span>
+                <span>{stats.focusSessions7d} sessions</span>
+                <span>streak {stats.dayStreak}</span>
+                {stats.bestWindowStart !== null && (
+                  <span>
+                    best ≈ {hourLabel(stats.bestWindowStart)}–{hourLabel(stats.bestWindowStart + 3)}
+                  </span>
+                )}
+                {stats.tasksCreated > 0 && (
+                  <span>
+                    {stats.tasksCompleted}/{stats.tasksCreated} tasks
+                  </span>
+                )}
+              </div>
+
+              {cache && (
+                <ol className="mt-1 flex list-decimal flex-col gap-2.5 pl-4 pt-3">
+                  {cache.insights.map((i) => (
+                    <li key={i.title}>
+                      <p className="text-sm text-neutral-200">{i.title}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">{i.detail}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              <div className="mt-3 flex items-center justify-between border-t border-neutral-900 pt-2">
+                <button
+                  onClick={() => void refreshCoach(stats)}
+                  disabled={busy || stats.allTimeFocusSessions < MIN_SESSIONS_FOR_COACH}
+                  className={ghostBtn}
+                >
+                  refresh insights
+                </button>
+                {cache && (
+                  <span className="font-timer text-[10px] text-neutral-600">
+                    updated {cacheAge(cache.generatedAt)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -280,6 +404,18 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       </button>
     </div>
   );
+}
+
+function hourLabel(h: number): string {
+  return String(h % 24).padStart(2, "0");
+}
+
+function cacheAge(generatedAt: number): string {
+  const mins = Math.max(0, Math.round((Date.now() - generatedAt) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return hrs < 24 ? `${hrs}h ago` : `${Math.floor(hrs / 24)}d ago`;
 }
 
 function errorMessage(code: string): string {

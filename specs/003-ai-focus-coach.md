@@ -46,7 +46,7 @@
 - **D2 — Aggregates-only to the AI**, never raw logs. Smaller prompt, privacy posture survives a future cloud backend unchanged (D3/D5 in spec 002 style: door stays open).
 - **D3 — Honesty threshold = 5 focus sessions.** Below that, nothing an LLM says is honest. Named constant `MIN_SESSIONS_FOR_COACH`.
 - **D4 — Manual refresh only.** Auto-generating on open would charge an API call for a cached-quality answer.
-- **D5 — Best window = 3-hour rolling bucket** over completed focus start hours — simple to compute, honestly worded ("your focus clusters around …"), no false precision.
+- **D5 — Best window = fixed 3-hour buckets** (00–02, 03–05, …) over completed focus start hours, ties to the earliest bucket — simple to compute, honestly worded ("your focus clusters around …"), no false precision.
 - **D6 — Suggestions cap at 3, each ≤ 2 rendered lines.** One habit change at a time; a wall of advice is a chatbot, not a coach.
 
 ## Validation — acceptance criteria
