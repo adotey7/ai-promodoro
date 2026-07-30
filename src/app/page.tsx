@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pause, Play, RotateCcw } from "lucide-react";
-import { BreakdownPanel } from "@/components/BreakdownPanel";
+import { PlanDock } from "@/components/PlanDock";
 import { Button } from "@/components/ui/button";
 import {
   durationFor,
@@ -192,8 +192,7 @@ function TimerScreen() {
         </div>
       </div>
 
-      <BreakdownPanel
-        theme={{ accent: t.accent, soft: t.soft, ink: t.ink }}
+      <PlanDock
         goal={tasks.list.goal}
         tasksHavingList={tasks.list.tasks}
         activeTaskId={tasks.list.activeTaskId}
