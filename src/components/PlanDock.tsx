@@ -47,6 +47,16 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
   const [error, setError] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
 
+  // `shown` lags `open` so transitions can play both ways: the panel mounts
+  // hidden, flips visible on the next frame (enter), and on close it
+  // transitions back to hidden before unmounting (onTransitionEnd below).
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+
   useEffect(() => {
     // Keep the composer-visible end of the thread in view as it grows.
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
@@ -167,8 +177,15 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
 
   return (
     <div className="fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-3">
-      {open && (
-        <div className="w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)]">
+      {(open || shown) && (
+        <div
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && !shown) setOpen(false);
+          }}
+          className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)] motion-safe:transition-[opacity,transform] motion-safe:duration-200 motion-safe:ease-out ${
+            shown ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-2 scale-[0.98]"
+          }`}
+        >
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
             <div className="flex items-center gap-4">
               <button
@@ -194,7 +211,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
               </button>
               <button
                 aria-label="Close plan"
-                onClick={() => setOpen(false)}
+                onClick={() => setShown(false)}
                 className="text-neutral-500 transition-colors hover:text-white"
               >
                 <X className="size-3.5" />
@@ -461,7 +478,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       )}
 
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? setShown(false) : setOpen(true))}
         className="flex items-center gap-2 rounded-full border border-neutral-800 bg-black/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-300 backdrop-blur transition-colors hover:border-neutral-600 hover:text-white"
       >
         <ListChecks className="size-3.5" />
