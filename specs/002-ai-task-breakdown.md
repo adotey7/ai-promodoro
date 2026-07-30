@@ -76,3 +76,8 @@ Streaming · multi-round chat · AI-assisted task editing · multiple lists · c
 3. Parser: truncated / non-JSON response → Throws typed error, no partial state
 4. Storage: task list save → reload → identical
 5. Attach flow: focus completion increments active task; unattached completion still logs (spec 001 intact)
+
+## Changes since approval
+
+- **2026-07-30 � F6 extended:** a tick that reaches the estimate now marks the task done and auto-attaches the next open task (ticks capped at the estimate; done tasks never double-count). Live validation showed the raw increment was invisible at completion.
+- **2026-07-30 � timer side-effects moved out of React state updaters** (StrictMode double-invokes them in dev, which double-logged every completion and double-ticked the attached task): completion effects now read a committed-state ref; restore effect is idempotent.

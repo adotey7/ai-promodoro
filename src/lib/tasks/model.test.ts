@@ -38,6 +38,30 @@ describe("task model + storage", () => {
     expect(l1.tasks[0].donePomodoros).toBe(0);
   });
 
+  it("#6 tick reaching the estimate completes the task and attaches the next open one", () => {
+    let l = setActiveTask(replaceList("g", mkTasks()), "t1"); // est 2
+    l = tickActiveTask(l);
+    expect(l.tasks[0]).toMatchObject({ donePomodoros: 1, done: false });
+    expect(l.activeTaskId).toBe("t1");
+    l = tickActiveTask(l);
+    expect(l.tasks[0]).toMatchObject({ donePomodoros: 2, done: true });
+    expect(l.activeTaskId).toBe("t2");
+    l = tickActiveTask(tickActiveTask(tickActiveTask(l))); // t2 at 3/4
+    expect(l.tasks[1].done).toBe(false);
+    l = tickActiveTask(l); // t2 at 4/4 — last task, nothing left to attach
+    expect(l.tasks[1]).toMatchObject({ donePomodoros: 4, done: true });
+    expect(l.activeTaskId).toBeNull();
+  });
+
+  it("#7 ticks are capped at the estimate and skip already-done tasks", () => {
+    let l = tickActiveTask(tickActiveTask(setActiveTask(replaceList("g", mkTasks()), "t1")));
+    expect(l.tasks[0].donePomodoros).toBe(2); // est 2, done
+    l = setActiveTask(l, "t1"); // stale attach to the done task
+    l = tickActiveTask(l);
+    expect(l.tasks[0].donePomodoros).toBe(2); // never overshoots
+    expect(l.activeTaskId).toBe("t2"); // still hands off to the next open task
+  });
+
   it("restore drops orphan activeTaskId and malformed tasks; junk → empty", () => {
     const junk = restoreTaskList({ goal: "g", tasks: [{ id: 1 }], activeTaskId: "ghost" });
     expect(junk.tasks).toEqual([]);

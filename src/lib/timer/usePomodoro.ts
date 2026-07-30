@@ -27,9 +27,14 @@ export function usePomodoro(
   const hydrated = useRef(false);
   const onEntryRef = useRef(onEntry);
   onEntryRef.current = onEntry;
+  // Side effects read the committed state, never a setState updater — React
+  // StrictMode (dev) double-invokes updaters, which fired log+tick twice.
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   // F7/D5: restore persisted state after mount (server render always shows `initial`).
   useEffect(() => {
+    if (hydrated.current) return; // StrictMode replays this effect in dev
     const { state: restored, entry } = restore(loadState(), Date.now(), overrides);
     if (entry) {
       appendLog(entry); // interval completed while the page was closed
@@ -49,15 +54,12 @@ export function usePomodoro(
     const id = setInterval(() => {
       const t = Date.now();
       setNow(t);
-      setState((s) => {
-        const done = complete(s, t, overrides);
-        if (done) {
-          appendLog(done.entry); // D3: only natural completions are logged
-          onEntryRef.current?.(done.entry);
-          return done.state;
-        }
-        return s;
-      });
+      const done = complete(stateRef.current, t, overrides);
+      if (done) {
+        appendLog(done.entry); // D3: only natural completions are logged
+        onEntryRef.current?.(done.entry);
+        setState(done.state);
+      }
     }, TICK_MS);
     return () => clearInterval(id);
   }, [overrides]);

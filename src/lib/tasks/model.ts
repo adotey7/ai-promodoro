@@ -34,15 +34,19 @@ export function setActiveTask(l: TaskListState, id: string | null): TaskListStat
   return { ...l, activeTaskId: id };
 }
 
-/** F6: one naturally-completed focus interval ticks the attached task. */
+/** F6: one naturally-completed focus interval ticks the attached task.
+ * Reaching the estimate marks it done and hands focus to the next open task. */
 export function tickActiveTask(l: TaskListState): TaskListState {
   if (!l.activeTaskId) return l;
-  return {
-    ...l,
-    tasks: l.tasks.map((t) =>
-      t.id === l.activeTaskId ? { ...t, donePomodoros: t.donePomodoros + 1 } : t,
-    ),
-  };
+  const tasks = l.tasks.map((t) => {
+    if (t.id !== l.activeTaskId || t.done) return t;
+    const donePomodoros = Math.min(t.donePomodoros + 1, t.estPomodoros);
+    return { ...t, donePomodoros, done: donePomodoros >= t.estPomodoros };
+  });
+  const finished = tasks.find((t) => t.id === l.activeTaskId);
+  const activeTaskId =
+    finished && finished.done ? tasks.find((t) => !t.done)?.id ?? null : l.activeTaskId;
+  return { ...l, tasks, activeTaskId };
 }
 
 export function activeTask(l: TaskListState): Task | null {
