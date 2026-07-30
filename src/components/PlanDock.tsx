@@ -184,13 +184,22 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                 <Compass className="size-3" /> coach
               </button>
             </div>
-            <button
-              aria-label="Close plan"
-              onClick={() => setOpen(false)}
-              className="text-neutral-500 transition-colors hover:text-white"
-            >
-              <X className="size-3.5" />
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={startOver}
+                disabled={busy || (thread.length === 0 && tasksHavingList.length === 0)}
+                className={ghostBtn}
+              >
+                new goal
+              </button>
+              <button
+                aria-label="Close plan"
+                onClick={() => setOpen(false)}
+                className="text-neutral-500 transition-colors hover:text-white"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
           </div>
 
           {error && (
@@ -199,12 +208,6 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
               <button onClick={retry} className="text-xs text-red-300 underline underline-offset-2 hover:text-white">
                 retry
               </button>
-            </div>
-          )}
-
-          {busy && (
-            <div className="flex items-center gap-2 px-4 py-2.5 font-timer text-xs text-neutral-500">
-              <Loader2 className="size-3.5 animate-spin" /> thinking
             </div>
           )}
 
@@ -219,8 +222,8 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                     {tasksHavingList.map((task) => {
                       const isActive = task.id === activeTaskId;
                       return (
-                        <li key={task.id} className="border-b border-neutral-900 px-4 py-2 last:border-b-0">
-                          <div className="flex items-center gap-3">
+                        <li key={task.id} className="border-b border-neutral-900 px-4 py-1.5 last:border-b-0">
+                          <div className="flex items-center gap-2.5">
                             <input
                               type="checkbox"
                               checked={task.done}
@@ -228,14 +231,30 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                               aria-label={`Mark ${task.title} done`}
                               className="size-3.5 shrink-0 accent-white"
                             />
-                            <span className={`flex-1 truncate text-sm ${task.done ? "text-neutral-600 line-through" : "text-neutral-200"}`}>
+                            <span className={`min-w-0 flex-1 truncate text-sm ${task.done ? "text-neutral-600 line-through" : "text-neutral-200"}`}>
                               {task.title}
                             </span>
+                            {!task.done && (
+                              <span
+                                className="flex shrink-0 items-center gap-0.5"
+                                aria-label={`${task.donePomodoros} of ${task.estPomodoros} pomodoros done, about ${estimateMinutes(task.estPomodoros, focusMinutes)} minutes`}
+                              >
+                                {Array.from({ length: task.estPomodoros }, (_, i) => (
+                                  <span
+                                    key={i}
+                                    className={`h-1 w-2.5 rounded-full ${i < task.donePomodoros ? "bg-white" : "bg-neutral-700"}`}
+                                  />
+                                ))}
+                                <span className="ml-1 font-timer text-[10px] tabular-nums text-neutral-500">
+                                  ≈{estimateMinutes(task.estPomodoros, focusMinutes)}m
+                                </span>
+                              </span>
+                            )}
                             {!task.done && (
                               <button
                                 onClick={() => onAttach(isActive ? null : task.id)}
                                 aria-label={isActive ? `Detach ${task.title} from the timer` : `Focus on ${task.title}`}
-                                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 font-timer text-[10px] uppercase tracking-[0.15em] transition-colors ${
+                                className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-timer text-[10px] uppercase tracking-[0.15em] transition-colors ${
                                   isActive
                                     ? "bg-white text-black"
                                     : "border border-neutral-700 text-neutral-300 hover:border-neutral-300 hover:bg-white hover:text-black"
@@ -255,22 +274,6 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                               </button>
                             )}
                           </div>
-                          {!task.done && (
-                            <div
-                              className="mt-1 flex items-center gap-1 pl-7"
-                              aria-label={`${task.donePomodoros} of ${task.estPomodoros} pomodoros done`}
-                            >
-                              {Array.from({ length: task.estPomodoros }, (_, i) => (
-                                <span
-                                  key={i}
-                                  className={`h-1 w-3.5 rounded-full ${i < task.donePomodoros ? "bg-white" : "bg-neutral-700"}`}
-                                />
-                              ))}
-                              <span className="ml-1 font-timer text-[10px] tabular-nums text-neutral-500">
-                                ≈{estimateMinutes(task.estPomodoros, focusMinutes)}m
-                              </span>
-                            </div>
-                          )}
                         </li>
                       );
                     })}
@@ -297,18 +300,33 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                       <li key={i} className="self-start">
                         <p className="max-w-[90%] text-sm leading-relaxed text-neutral-300">{entry.text}</p>
                       </li>
-                    ) : (
-                      // F4 — proposal card
+                    ) : i === appliedIdx || i !== latestProposalIndex(thread) ? (
+                      // Applied (or superseded, D3) proposals collapse to a one-line
+                      // receipt — the pinned list above already shows the tasks.
                       <li key={i} className="self-stretch">
                         <div
-                          className={`rounded-md border px-3 py-2.5 ${
+                          className={`flex items-center gap-2 rounded-md border px-3 py-1.5 ${
                             i === appliedIdx
                               ? "border-emerald-900/70 bg-emerald-950/20"
-                              : i === latestProposalIndex(thread)
-                                ? "border-neutral-700 bg-neutral-950"
-                                : "border-neutral-900 opacity-60" // D3: superseded
+                              : "border-neutral-900 opacity-60"
                           }`}
                         >
+                          <p className="min-w-0 flex-1 truncate text-xs text-neutral-500">{entry.text}</p>
+                          <span className="shrink-0 font-timer text-[10px] tabular-nums text-neutral-500">
+                            {entry.tasks.reduce((s, t) => s + t.estPomodoros, 0)}🍅 ≈
+                            {totalMinutes(entry.tasks, focusMinutes)}m
+                          </span>
+                          {i === appliedIdx && (
+                            <span className="shrink-0 font-timer text-[10px] uppercase tracking-[0.15em] text-emerald-500">
+                              applied ✓
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ) : (
+                      // F4 — the single actionable proposal renders as a full card
+                      <li key={i} className="self-stretch">
+                        <div className="rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2.5">
                           <p className="text-xs leading-relaxed text-neutral-400">{entry.text}</p>
                           <ol className="mt-2 flex list-decimal flex-col gap-1 pl-4">
                             {entry.tasks.map((t) => (
@@ -325,15 +343,9 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                               {entry.tasks.reduce((s, t) => s + t.estPomodoros, 0)}🍅 ≈
                               {totalMinutes(entry.tasks, focusMinutes)}m total
                             </span>
-                            {i === appliedIdx ? (
-                              <span className="font-timer text-[10px] uppercase tracking-[0.15em] text-emerald-500">
-                                applied ✓
-                              </span>
-                            ) : i === latestProposalIndex(thread) ? (
-                              <button disabled={busy} onClick={() => applyProposal(i)} className={primaryBtn}>
-                                apply plan
-                              </button>
-                            ) : null}
+                            <button disabled={busy} onClick={() => applyProposal(i)} className={primaryBtn}>
+                              apply plan
+                            </button>
                           </div>
                         </div>
                       </li>
@@ -380,15 +392,6 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
                 </button>
               </form>
 
-              <div className="flex justify-end border-t border-neutral-900 px-4 py-1.5">
-                <button
-                  onClick={startOver}
-                  disabled={busy || (thread.length === 0 && tasksHavingList.length === 0)}
-                  className={ghostBtn}
-                >
-                  new goal
-                </button>
-              </div>
             </div>
           )}
 
