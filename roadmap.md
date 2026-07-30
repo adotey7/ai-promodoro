@@ -9,8 +9,8 @@
 
 | # | Milestone | Spec | Size | Status |
 |---|-----------|------|------|--------|
-| M0 | Project scaffold | — | S | ⬜ |
-| M1 | **Core Pomodoro timer** (no AI) | specs/001-core-pomodoro-timer.md | M | ⬜ |
+| M0 | Project scaffold | — | S | ✅ |
+| M1 | **Core Pomodoro timer** (no AI) | specs/001-core-pomodoro-timer.md | M | ✅ |
 | — | **━━━ MVP LINE ━━━** | | | |
 | M2 | **AI task breakdown** (pillar 1) | specs/002-ai-task-breakdown.md | M | ⬜ |
 | 🏁 | **MVP COMPLETE** — M0–M2 validated per SDD Step 4 | | | ⬜ |
@@ -24,7 +24,7 @@
 
 ## Milestone details
 
-### M0 — Project scaffold ⬜
+### M0 — Project scaffold ✅ validated 2026-07-30
 **Goal:** a clean, running skeleton so every feature starts from a stable base.
 - `create-next-app --use-bun` (App Router, TS strict) + Tailwind + shadcn/ui
 - App shell (header, centered content area) served at `localhost:3000`
@@ -36,7 +36,7 @@
 **Out of scope:** any timer logic, any visual polish beyond a functional shell.
 **Done means:** `bun run dev` shows the shell, `bun run test` (Vitest — *not* Bun's own runner) is green, `git log` has the initial commit.
 
-### M1 — Core Pomodoro timer (no AI) ⬜ · spec 001
+### M1 — Core Pomodoro timer (no AI) ✅ validated 2026-07-30 · spec 001
 **Goal:** the complete focus loop at daily-driver quality, zero AI — the backbone every pillar hangs on.
 - Timer state machine: idle → focusing → short break → back to focusing (pause/resume/reset)
 - Default 25 min work / 5 min break, auto-transitioning with unmistakable visual state
@@ -87,4 +87,4 @@
 After **every** validated feature: update statuses here *before* writing the next spec,
 and revisit mission.md / tech-stack.md if the feature changed what we believe.
 
-*Change history: v1 initial draft.*
+*Change history: v1 initial draft. 2026-07-30 · M0 scaffold + M1 timer validated (spec 001, incl. UI redesign "quiet instrument") → statuses flipped to ✅. Mission/tech-stack unchanged — nothing we believed shifted.*

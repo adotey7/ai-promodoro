@@ -1,6 +1,6 @@
 # Spec 001 — Core Pomodoro Timer
 
-**Status:** Draft — awaiting Christian's review · **Roadmap:** M1 · **Date:** 2026-07-30
+**Status:** ✅ Validated 2026-07-30 (V1–V6 passed; UI redesigned once per V6 feedback — "quiet instrument") · **Roadmap:** M1 · **Date:** 2026-07-30
 **Traces:** mission.md (problems 1–2, goals G1/G3) · roadmap.md M1
 
 ---
