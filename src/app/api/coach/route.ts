@@ -6,6 +6,7 @@ import { createDeepSeek } from "@ai-sdk/deepseek";
 import { generateObject } from "ai";
 import { insightSchema, parseInsights, ParserError } from "@/lib/ai/parser";
 import { coachStatsSchema } from "@/lib/coach/stats";
+import { guardRequest } from "@/lib/guard";
 
 export const maxDuration = 45;
 
@@ -26,6 +27,9 @@ function jsonError(status: number, code: string) {
 
 export async function POST(req: Request) {
   if (!process.env.DEEPSEEK_API_KEY) return jsonError(503, "ai_not_configured");
+  // Spec 006: Turnstile gate + per-IP daily budget (both env-guarded).
+  const denied = await guardRequest(req);
+  if (denied) return denied;
 
   let body: unknown;
   try {

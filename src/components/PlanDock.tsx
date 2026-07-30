@@ -7,6 +7,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { ArrowUp, Compass, ListChecks, Loader2, Play, X } from "lucide-react";
+import { Turnstile } from "@marsidev/react-turnstile";
 import { parseChatReply, parseInsights, ParserError, type Insight } from "@/lib/ai/parser";
 import {
   estimateMinutes,
@@ -60,6 +61,10 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   const [appliedIdx, setAppliedIdx] = useState<number>(-1); // D3/F5: which proposal was applied
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Spec 006 F4: server said "prove you're human" — show the Turnstile check
+  // inline instead of an error; after verify, the pending action retries once.
+  const [gateNeeded, setGateNeeded] = useState(false);
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const threadRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -95,11 +100,15 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
       });
       const body: unknown = await res.json();
       if (!res.ok) {
-        setError(
+        const code =
           typeof body === "object" && body !== null && "error" in body
             ? String((body as { error: unknown }).error)
-            : "ai_unavailable",
-        );
+            : "ai_unavailable";
+        if (code === "ai_gate_required") {
+          setGateNeeded(true);
+          return;
+        }
+        setError(code);
         return;
       }
       const insights: Insight[] = parseInsights(body); // client-side gate too
@@ -131,12 +140,16 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
       });
       const body: unknown = await res.json();
       if (!res.ok) {
-        setError(
+        const code =
           typeof body === "object" && body !== null && "error" in body
             ? String((body as { error: unknown }).error)
-            : "ai_unavailable",
-        );
+            : "ai_unavailable";
         setThread(thread); // roll the user entry back so retry is lossless
+        if (code === "ai_gate_required") {
+          setGateNeeded(true);
+          return;
+        }
+        setError(code);
         return;
       }
       const reply = parseChatReply(body); // client-side gate too (NF3-style)
@@ -169,6 +182,29 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     // On failure the user entry rolled back but the draft survived — resend it.
     else if (draft.trim() && !busy) void sendChat(draft.trim());
     else setError(null);
+  }
+
+  // Spec 006 F4: Turnstile token → gate cookie → the action that was blocked
+  // replays through the normal retry path (lossless by design).
+  async function onGateVerified(token: string) {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/gate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) {
+        setError("ai_gate_failed");
+        return;
+      }
+      setGateNeeded(false);
+      retry();
+    } catch {
+      setError("ai_gate_failed");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function startOver() {
@@ -380,38 +416,52 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                 )}
               </div>
 
-              {/* Composer (F1) */}
-              <form
-                className="flex items-end gap-2 border-t border-neutral-800 px-4 py-2.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (draft.trim() && !busy) void sendChat(draft.trim());
-                }}
-              >
-                <textarea
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      if (draft.trim() && !busy) void sendChat(draft.trim());
-                    }
+              {/* Composer (F1) — swapped for the human check when gated (spec 006) */}
+              {gateNeeded && turnstileSiteKey ? (
+                <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-2.5">
+                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-neutral-500">
+                    quick human check
+                  </p>
+                  <Turnstile
+                    siteKey={turnstileSiteKey}
+                    onSuccess={(token) => void onGateVerified(token)}
+                    onError={() => setError("ai_gate_failed")}
+                    options={{ theme: "dark", size: "compact", appearance: "interaction-only" }}
+                  />
+                </div>
+              ) : (
+                <form
+                  className="flex items-end gap-2 border-t border-neutral-800 px-4 py-2.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (draft.trim() && !busy) void sendChat(draft.trim());
                   }}
-                  placeholder={thread.length === 0 ? "What's the goal?" : "push back, adjust, refine…"}
-                  rows={1}
-                  maxLength={500}
-                  disabled={busy}
-                  className={`${input} resize-none border-b-0 pb-1`}
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !draft.trim()}
-                  aria-label="Send message"
-                  className="shrink-0 rounded-md bg-white p-1.5 text-black transition-colors hover:bg-neutral-200 disabled:opacity-40"
                 >
-                  <ArrowUp className="size-3.5" />
-                </button>
-              </form>
+                  <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        if (draft.trim() && !busy) void sendChat(draft.trim());
+                      }
+                    }}
+                    placeholder={thread.length === 0 ? "What's the goal?" : "push back, adjust, refine…"}
+                    rows={1}
+                    maxLength={500}
+                    disabled={busy}
+                    className={`${input} resize-none border-b-0 pb-1`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !draft.trim()}
+                    aria-label="Send message"
+                    className="shrink-0 rounded-md bg-white p-1.5 text-black transition-colors hover:bg-neutral-200 disabled:opacity-40"
+                  >
+                    <ArrowUp className="size-3.5" />
+                  </button>
+                </form>
+              )}
 
             </div>
           )}
@@ -460,6 +510,20 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                     </li>
                   ))}
                 </ol>
+              )}
+
+              {gateNeeded && turnstileSiteKey && (
+                <div className="mt-2 flex items-center justify-between gap-3 border-t border-neutral-900 pt-2">
+                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-neutral-500">
+                    quick human check
+                  </p>
+                  <Turnstile
+                    siteKey={turnstileSiteKey}
+                    onSuccess={(token) => void onGateVerified(token)}
+                    onError={() => setError("ai_gate_failed")}
+                    options={{ theme: "dark", size: "compact", appearance: "interaction-only" }}
+                  />
+                </div>
               )}
 
               <div className="mt-3 flex items-center justify-between border-t border-neutral-900 pt-2">
@@ -512,6 +576,10 @@ function errorMessage(code: string): string {
       return "DeepSeek took too long";
     case "ai_off_contract":
       return "AI replied off-script — retry";
+    case "ai_limited":
+      return "daily AI limit reached — resets at midnight (UTC)";
+    case "ai_gate_failed":
+      return "human check didn't pass — retry";
     default:
       return "DeepSeek unreachable — timer unaffected";
   }

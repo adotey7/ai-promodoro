@@ -5,6 +5,7 @@
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { generateObject } from "ai";
 import { breakdownSchema, parseBreakdown, ParserError } from "@/lib/ai/parser";
+import { guardRequest } from "@/lib/guard";
 
 export const maxDuration = 45; // platform ceiling; our own abort fires first (NF4)
 
@@ -36,6 +37,9 @@ function jsonError(status: number, code: string) {
 export async function POST(req: Request) {
   // NF1: never confirm/deny keys loudly — a missing key is a config error, not a hint.
   if (!process.env.DEEPSEEK_API_KEY) return jsonError(503, "ai_not_configured");
+  // Spec 006: Turnstile gate + per-IP daily budget (both env-guarded).
+  const denied = await guardRequest(req);
+  if (denied) return denied;
 
   let body: RequestBody;
   try {
