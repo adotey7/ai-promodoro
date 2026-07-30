@@ -89,6 +89,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
     setDraft("");
     setError(null);
     setStage("goal");
+    onReplace("", []);
   }
 
   return (
@@ -264,7 +265,14 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, on
       )}
 
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // Dock mounts before task hydration, so stage may be stale; on open,
+          // prefer the tasks view when a saved plan exists and nothing was typed.
+          if (!open && stage === "goal" && tasksHavingList.length > 0 && !draft.trim() && !exchange) {
+            setStage("tasks");
+          }
+          setOpen(!open);
+        }}
         className="flex items-center gap-2 rounded-full border border-neutral-800 bg-black/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-300 backdrop-blur transition-colors hover:border-neutral-600 hover:text-white"
       >
         <ListChecks className="size-3.5" />
