@@ -1,16 +1,19 @@
 "use client";
 
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pause, Play, RotateCcw } from "lucide-react";
+import { BreakdownPanel } from "@/components/BreakdownPanel";
 import { Button } from "@/components/ui/button";
 import {
   durationFor,
   formatMMSS,
   parseOverrides,
+  type CompletedInterval,
   type Phase,
 } from "@/lib/timer/machine";
 import { usePomodoro } from "@/lib/timer/usePomodoro";
+import { useTasks } from "@/lib/tasks/useTasks";
 
 // F5/V6: interval identity readable from across the room —
 // near-black phase tints + one accent color, no other chrome.
@@ -56,7 +59,15 @@ const RING_C = 2 * Math.PI * RING_R;
 function TimerScreen() {
   const searchParams = useSearchParams();
   const durations = useMemo(() => parseOverrides(searchParams.toString()), [searchParams]);
-  const { state, remaining, startNow, pauseNow, resetNow } = usePomodoro(durations);
+  const tasks = useTasks();
+  // F6: only logged **focus** intervals tick the attached task (breaks don't count).
+  const onLogged = useCallback(
+    (entry: CompletedInterval) => {
+      if (entry.type === "focus") tasks.tickActive();
+    },
+    [tasks.tickActive],
+  );
+  const { state, remaining, startNow, pauseNow, resetNow } = usePomodoro(durations, onLogged);
 
   const t = THEME[state.phase];
   const time = formatMMSS(remaining);
@@ -92,6 +103,11 @@ function TimerScreen() {
         <h1 className={`font-display text-4xl italic md:text-5xl ${t.accent}`}>
           {WORD[state.phase]}
         </h1>
+
+        {/* F6: the attached task rides along, but the timer never needs it (F8) */}
+        <p className="h-5 max-w-xs truncate text-center font-timer text-xs uppercase tracking-[0.25em] opacity-60">
+          {tasks.active ? `${tasks.active.donePomodoros}/${tasks.active.estPomodoros} · ${tasks.active.title}` : ""}
+        </p>
 
         <div className={state.status === "running" ? "animate-breathe" : ""}>
           <div className="relative grid size-[320px] place-items-center md:size-[400px]">
@@ -175,6 +191,16 @@ function TimerScreen() {
           )}
         </div>
       </div>
+
+      <BreakdownPanel
+        theme={{ accent: t.accent, soft: t.soft, ink: t.ink }}
+        goal={tasks.list.goal}
+        tasksHavingList={tasks.list.tasks}
+        activeTaskId={tasks.list.activeTaskId}
+        onReplace={tasks.replace}
+        onToggle={tasks.toggle}
+        onAttach={tasks.attach}
+      />
     </main>
   );
 }

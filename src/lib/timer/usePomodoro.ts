@@ -11,21 +11,30 @@ import {
   reset,
   restore,
   start,
+  type CompletedInterval,
   type Durations,
   type TimerState,
 } from "./machine";
 
 const TICK_MS = 250;
 
-export function usePomodoro(overrides: Durations = DEFAULT_DURATIONS) {
+export function usePomodoro(
+  overrides: Durations = DEFAULT_DURATIONS,
+  onEntry?: (entry: CompletedInterval) => void, // spec 002 F6: tasks tick on logged focus
+) {
   const [state, setState] = useState<TimerState>(initialState);
   const [now, setNow] = useState(() => Date.now());
   const hydrated = useRef(false);
+  const onEntryRef = useRef(onEntry);
+  onEntryRef.current = onEntry;
 
   // F7/D5: restore persisted state after mount (server render always shows `initial`).
   useEffect(() => {
     const { state: restored, entry } = restore(loadState(), Date.now(), overrides);
-    if (entry) appendLog(entry); // interval completed while the page was closed
+    if (entry) {
+      appendLog(entry); // interval completed while the page was closed
+      onEntryRef.current?.(entry);
+    }
     hydrated.current = true;
     setState(restored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -44,6 +53,7 @@ export function usePomodoro(overrides: Durations = DEFAULT_DURATIONS) {
         const done = complete(s, t, overrides);
         if (done) {
           appendLog(done.entry); // D3: only natural completions are logged
+          onEntryRef.current?.(done.entry);
           return done.state;
         }
         return s;

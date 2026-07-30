@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { parseBreakdown, ParserError } from "./parser";
+
+const validTasks = {
+  kind: "tasks",
+  tasks: [
+    { title: "Draft the chapter outline", estPomodoros: 2 },
+    { title: "Write the introduction section", estPomodoros: 3 },
+    { title: "Write the methods section", estPomodoros: 4 },
+    { title: "Self-edit pass", estPomodoros: 1 },
+  ],
+};
+
+describe("parseBreakdown — tasks", () => {
+  it("#1 valid AI payload → typed task list (ids, zeroed counters)", () => {
+    const r = parseBreakdown(validTasks);
+    expect(r.kind).toBe("tasks");
+    if (r.kind !== "tasks") return;
+    expect(r.tasks).toHaveLength(4);
+    for (const t of r.tasks) {
+      expect(t.id).toBeTruthy();
+      expect(t.donePomodoros).toBe(0);
+      expect(t.done).toBe(false);
+    }
+    expect(r.tasks[0].title).toBe("Draft the chapter outline");
+  });
+
+  it("#2 clamped/rounded into 1–4: 9 → 4, 0.7 → 1", () => {
+    const r = parseBreakdown({
+      kind: "tasks",
+      tasks: [
+        { title: "a", estPomodoros: 9 },
+        { title: "b", estPomodoros: 0.7 },
+        { title: "c", estPomodoros: 2 },
+        { title: "d", estPomodoros: -3 },
+      ],
+    });
+    if (r.kind !== "tasks") throw new Error("expected tasks");
+    expect(r.tasks.map((t) => t.estPomodoros)).toEqual([4, 1, 2, 1]);
+  });
+
+  it("#2b non-finite estimate → ParserError (unclammable is off-contract)", () => {
+    expect(() =>
+      parseBreakdown({
+        kind: "tasks",
+        tasks: [
+          { title: "a", estPomodoros: Number.NaN },
+          { title: "b", estPomodoros: 1 },
+          { title: "c", estPomodoros: 1 },
+          { title: "d", estPomodoros: 1 },
+        ],
+      }),
+    ).toThrow(ParserError);
+  });
+
+  it("#3 truncated / non-contract JSON → ParserError, no partial state", () => {
+    const junk: unknown[] = [
+      null,
+      "not an object",
+      { kind: "tasks" }, // missing tasks array
+      { kind: "tasks", tasks: [{ title: "only one task", estPomodoros: 1 }] }, // < 4 tasks
+      { kind: "tasks", tasks: validTasks.tasks.map((t) => ({ ...t, title: "" })) }, // empty title
+      { kind: "unknown-kind" },
+    ];
+    for (const j of junk) expect(() => parseBreakdown(j)).toThrow(ParserError);
+    // a truncated-fetch analogue: JSON.parse of a cut string throws before we ever see it;
+    // simulate by feeding the partially-parsed shape none of which validates
+    expect(() => parseBreakdown({ kin: "tasks", tasks: validTasks.tasks })).toThrow(ParserError);
+  });
+
+  it("questions payload passes through verbatim", () => {
+    const r = parseBreakdown({
+      kind: "questions",
+      questions: ["Who is the reader?", "What is the deadline?"],
+    });
+    expect(r).toEqual({ kind: "questions", questions: ["Who is the reader?", "What is the deadline?"] });
+  });
+
+  it("more than 8 tasks → rejected (F4 bounds)", () => {
+    expect(() =>
+      parseBreakdown({
+        kind: "tasks",
+        tasks: Array.from({ length: 9 }, (_, i) => ({ title: `t${i}`, estPomodoros: 1 })),
+      }),
+    ).toThrow(ParserError);
+  });
+});

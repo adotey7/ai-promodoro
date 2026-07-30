@@ -1,5 +1,6 @@
 // The ONLY module allowed to touch persistence (tech-stack.md: the storage.ts seam).
 // Features never call localStorage directly — when cloud sync arrives, only this file changes.
+import type { TaskListState } from "./tasks/model";
 import type { CompletedInterval, TimerState } from "./timer/machine";
 
 export interface SessionLogEntry extends CompletedInterval {
@@ -8,6 +9,7 @@ export interface SessionLogEntry extends CompletedInterval {
 
 const LOG_KEY = "ai-pomodoro:log";
 const STATE_KEY = "ai-pomodoro:state";
+const TASKS_KEY = "ai-pomodoro:tasks"; // spec 002 F7
 
 interface Backend {
   getItem(key: string): string | null;
@@ -56,6 +58,19 @@ export function loadState(): unknown {
   } catch {
     return null;
   }
+}
+
+export function loadTasks(): unknown {
+  try {
+    const raw = backend().getItem(TASKS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveTasks(state: TaskListState): void {
+  backend().setItem(TASKS_KEY, JSON.stringify(state));
 }
 
 export function __clearMemoryForTests(): void {
