@@ -6,7 +6,7 @@
 // no tints borrowed from the timer theme (the timer keeps its own identity).
 
 import { useState } from "react";
-import { Loader2, Triangle, X } from "lucide-react";
+import { ListChecks, Loader2, X } from "lucide-react";
 import { parseBreakdown, ParserError } from "@/lib/ai/parser";
 import type { Task } from "@/lib/tasks/model";
 
@@ -96,7 +96,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, onReplace, onTog
         <div className="w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)]">
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
             <span className="flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-400">
-              <Triangle className="size-2.5 fill-current" /> plan
+              <ListChecks className="size-3" /> plan
             </span>
             <button
               aria-label="Close plan"
@@ -234,7 +234,7 @@ export function PlanDock({ goal, tasksHavingList, activeTaskId, onReplace, onTog
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 rounded-full border border-neutral-800 bg-black/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-300 backdrop-blur transition-colors hover:border-neutral-600 hover:text-white"
       >
-        <Triangle className={`size-2.5 fill-current transition-transform ${open ? "rotate-180" : ""}`} />
+        <ListChecks className="size-3.5" />
         {open ? "close" : "plan"}
       </button>
     </div>
