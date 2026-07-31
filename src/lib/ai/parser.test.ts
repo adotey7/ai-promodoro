@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBreakdown, parseChatReply, parseInsights, ParserError } from "./parser";
+import { parseBreakdown, parseChatReply, parseInsights, parseRecap, ParserError } from "./parser";
 
 const validTasks = {
   kind: "tasks",
@@ -194,6 +194,25 @@ describe("parseChatReply � spec 004", () => {
     if (r.kind !== "proposal") throw new Error("expected proposal");
     expect(r.tasks).toHaveLength(1);
     expect(r.tasks[0].estPomodoros).toBe(1);
+  });
+});
+
+describe("parseRecap � spec 010 test #3", () => {
+  it("valid payload ? trimmed recap string", () => {
+    expect(parseRecap({ recap: "  You focused 75 minutes today.  " })).toBe("You focused 75 minutes today.");
+  });
+
+  it("off-contract shapes throw ParserError", () => {
+    for (const bad of [
+      {},
+      { recap: "" },
+      { recap: "  " },
+      { recap: 42 },
+      { insights: [{ title: "x", detail: "y" }] },
+      null,
+    ]) {
+      expect(() => parseRecap(bad)).toThrow(ParserError);
+    }
   });
 });
 

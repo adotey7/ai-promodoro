@@ -24,32 +24,44 @@ let ctx: AudioContext | null = null;
 // D2/N2: must be called from a user gesture (the start button) — this is what
 // unlocks the AudioContext under autoplay policy. Absent API: silent no-op.
 export function unlockAudio(): void {
-  if (typeof window === "undefined") return;
+  getAudioContext();
+}
+
+/**
+ * Spec 011 F2/NF3 — the app's *single* AudioContext, created lazily on the
+ * first start gesture and shared by the chime and the soundscapes. Returns
+ * null when unavailable (node/SSR, or the API missing) — every caller treats
+ * null as "audio is a nicety, never a blocker".
+ */
+export function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
   const AC =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return;
+  if (!AC) return null;
   try {
     ctx = ctx ?? new AC();
     if (ctx.state === "suspended") void ctx.resume();
+    return ctx;
   } catch {
-    // audio is a nicety, never a blocker
+    return null;
   }
 }
 
 // D1: two-note sine chime (~550ms envelope), no asset files. No-op unless the
 // context exists and is running — i.e. a gesture preceded it.
 export function chime(): void {
-  if (!ctx || ctx.state !== "running") return;
+  const audio = getAudioContext();
+  if (!audio || audio.state !== "running") return;
   try {
-    const t0 = ctx.currentTime;
-    const gain = ctx.createGain();
-    gain.connect(ctx.destination);
+    const t0 = audio.currentTime;
+    const gain = audio.createGain();
+    gain.connect(audio.destination);
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.exponentialRampToValueAtTime(0.15, t0 + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
     for (const [i, freq] of [880, 660].entries()) {
-      const osc = ctx.createOscillator();
+      const osc = audio.createOscillator();
       osc.type = "sine";
       osc.frequency.value = freq;
       osc.connect(gain);

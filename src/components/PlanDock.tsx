@@ -7,15 +7,14 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUp, Compass, ListChecks, Loader2, Play, X } from "lucide-react";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ArrowUp, BarChart, Compass, ListChecks, Loader2, Play, RotateCcw, Sunset, X } from "lucide-react";
 // Turnstile is a third-party script that only matters when the server asks for
 // a human check — load the chunk (and its script) only at that moment instead
 // of shipping it with every dock session.
 const Turnstile = dynamic(() => import("@marsidev/react-turnstile").then((m) => m.Turnstile), {
   ssr: false,
 });
-import { parseChatReply, parseInsights, ParserError, type Insight } from "@/lib/ai/parser";
+import { parseChatReply, parseInsights, parseRecap, ParserError, type Insight } from "@/lib/ai/parser";
 import {
   estimateMinutes,
   latestProposalIndex,
@@ -25,7 +24,19 @@ import {
   type ThreadEntry,
 } from "@/lib/ai/thread";
 import { computeStats, MIN_SESSIONS_FOR_COACH, type CoachStats } from "@/lib/coach/stats";
-import { loadCoachCache, loadLog, saveCoachCache, type CoachCache } from "@/lib/storage";
+import { computeDayStats, dayKey, type DayStats } from "@/lib/recap/stats";
+import { computeDashboard, type DashboardStats, type DashboardWindow } from "@/lib/stats/dashboard";
+import { StatsPanel } from "@/components/StatsPanel";
+import {
+  loadCoachCache,
+  loadLog,
+  loadRecapCache,
+  saveCoachCache,
+  saveRecapCache,
+  type CoachCache,
+  type RecapCache,
+} from "@/lib/storage";
+import { loadInterruptionList } from "@/lib/interruptions/model";
 import type { Task } from "@/lib/tasks/model";
 
 interface Props {
@@ -53,6 +64,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   // no transitionend/animationend dependency that reduced-motion could break.
   const [exiting, setExiting] = useState(false);
 
+  // Spec 011 F3 — the soundscape toggle moved to the timer screen's utility
+  // cluster (app-level control); the dock header is navigation-only now.
   function closeDock() {
     if (!open || exiting) return;
     setExiting(true);
@@ -61,7 +74,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
       setExiting(false);
     }, 160);
   }
-  const [view, setView] = useState<"plan" | "coach">("plan");
+  const [view, setView] = useState<"plan" | "coach" | "recap" | "stats">("plan");
   // Spec 004 D1/D5 — the plan tab IS the chat; transcript in memory only.
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [draft, setDraft] = useState("");
@@ -101,10 +114,46 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
   useEffect(() => {
     if (view === "coach" && open) {
-      setStats(computeStats(loadLog(), { goal, tasks: tasksHavingList, activeTaskId }));
+      // Spec 008: interruption log feeds the distraction aggregates (F5).
+      setStats(computeStats(loadLog(), { goal, tasks: tasksHavingList, activeTaskId }, loadInterruptionList()));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
   }, [view, open]);
+
+  // Recap (spec 010): today's aggregates recomputed whenever the tab opens.
+  // The cache is day-keyed — a cached recap from yesterday is not "today".
+  const [dayStats, setDayStats] = useState<DayStats | null>(null);
+  const [recapCache, setRecapCache] = useState<RecapCache | null>(null);
+  const todayKey = dayKey(Date.now());
+
+  useEffect(() => {
+    const c = loadRecapCache();
+    if (c && c.date === todayKey) setRecapCache(c);
+  }, [todayKey]);
+
+  useEffect(() => {
+    if (view === "recap" && open) {
+      setDayStats(computeDayStats(loadLog()));
+      const c = loadRecapCache();
+      if (c && c.date === todayKey) setRecapCache(c);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
+  }, [view, open, todayKey]);
+
+  // Stats dashboard (spec 013 F1): recomputed whenever the tab is opened, and
+  // whenever the window selection changes while it's open. Pure local math —
+  // no API call, no cache (D2).
+  const [dashStats, setDashStats] = useState<DashboardStats | null>(null);
+  const [dashWindow, setDashWindow] = useState<DashboardWindow>(7);
+
+  useEffect(() => {
+    if (view === "stats" && open) {
+      setDashStats(
+        computeDashboard(loadLog(), loadInterruptionList(), { goal, tasks: tasksHavingList, activeTaskId }, new Date(), dashWindow),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
+  }, [view, open, dashWindow]);
 
   async function refreshCoach(current: CoachStats) {
     setBusy(true);
@@ -132,6 +181,39 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
       const next = { generatedAt: Date.now(), insights };
       setCache(next); // F6: failures above never touch the cache
       saveCoachCache(next);
+    } catch (err) {
+      setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshRecap(current: DayStats) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stats: current }),
+      });
+      const body: unknown = await res.json();
+      if (!res.ok) {
+        const code =
+          typeof body === "object" && body !== null && "error" in body
+            ? String((body as { error: unknown }).error)
+            : "ai_unavailable";
+        if (code === "ai_gate_required") {
+          setGateNeeded(true);
+          return;
+        }
+        setError(code);
+        return;
+      }
+      const recap = parseRecap(body); // client-side gate too
+      const next = { date: dayKey(Date.now()), generatedAt: Date.now(), recap };
+      setRecapCache(next); // F5: failures above never touch the cache
+      saveRecapCache(next);
     } catch (err) {
       setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
     } finally {
@@ -198,6 +280,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
   function retry() {
     if (view === "coach" && stats) void refreshCoach(stats);
+    else if (view === "recap" && dayStats) void refreshRecap(dayStats);
     // On failure the user entry rolled back but pending kept the text — resend it.
     else if (pending.trim() && !busy) void sendChat(pending.trim());
     else setError(null);
@@ -260,16 +343,20 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
               >
                 <Compass className="size-3" /> coach
               </button>
+              <button
+                onClick={() => setView("recap")}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "recap" ? "text-foreground" : "text-muted-foreground hover:text-foreground/80"}`}
+              >
+                <Sunset className="size-3" /> recap
+              </button>
+              <button
+                onClick={() => setView("stats")}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "stats" ? "text-foreground" : "text-muted-foreground hover:text-foreground/80"}`}
+              >
+                <BarChart className="size-3" /> stats
+              </button>
             </div>
             <div className="flex items-center gap-3">
-              <button
-                onClick={startOver}
-                disabled={busy || (thread.length === 0 && tasksHavingList.length === 0)}
-                className={ghostBtn}
-              >
-                new goal
-              </button>
-              <ThemeToggle />
               <button
                 aria-label="Close plan"
                 onClick={closeDock}
@@ -291,6 +378,24 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
           {view === "plan" && (
             <div className="flex flex-col">
+              {/* "new goal" lives here, in the plan tab — it resets the plan
+                  conversation, so it only shows when there's something to reset. */}
+              {thread.length > 0 || tasksHavingList.length > 0 ? (
+                <div className="flex items-center justify-between border-b border-border px-4 py-2">
+                  <p className="min-w-0 flex-1 truncate font-timer text-[11px] uppercase tracking-[0.25em] text-muted-foreground">
+                    {goal || "plan"}
+                  </p>
+                  <button
+                    onClick={startOver}
+                    disabled={busy}
+                    aria-label="Start a new goal"
+                    className="ml-3 flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+                  >
+                    <RotateCcw className="size-3" /> new goal
+                  </button>
+                </div>
+              ) : null}
+
               {/* Applied plan stays pinned above the conversation — the chat
                   refines; the list is what actually drives the timer. */}
               {tasksHavingList.length > 0 && (
@@ -563,6 +668,67 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                 )}
               </div>
             </div>
+          )}
+
+          {view === "recap" && dayStats && (
+            <div className="px-4 py-3">
+              {dayStats.completedIntervals === 0 ? (
+                // F4: the honesty gate — no recap without a completed focus
+                // today, and no API call either.
+                <p className="py-2 text-center font-timer text-xs text-muted-foreground">
+                  no focus yet today — the recap appears once you finish a focus interval.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 font-timer text-[11px] tabular-nums text-muted-foreground">
+                    <span>{dayStats.completedIntervals} intervals</span>
+                    <span>{Math.round(dayStats.focusMinutesTotal)}m focus</span>
+                    <span>{dayStats.completedPomodoros}🍅</span>
+                    {dayStats.longestFocus > 0 && <span>longest {dayStats.longestFocus}m</span>}
+                    {dayStats.bestWindowStart !== null && (
+                      <span>
+                        best ≈ {hourLabel(dayStats.bestWindowStart)}–{hourLabel(dayStats.bestWindowStart + 3)}
+                      </span>
+                    )}
+                  </div>
+
+                  {recapCache && (
+                    <p className="mt-2 rounded-md border border-border bg-card px-3 py-2.5 text-sm leading-relaxed text-foreground">
+                      {recapCache.recap}
+                    </p>
+                  )}
+
+                  {gateNeeded && turnstileSiteKey && (
+                    <div className="mt-2 flex items-center justify-between gap-3 border-t border-border pt-2">
+                      <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+                        quick human check
+                      </p>
+                      <Turnstile
+                        siteKey={turnstileSiteKey}
+                        onSuccess={(token) => void onGateVerified(token)}
+                        onError={() => setError("ai_gate_failed")}
+                        options={{ theme: "auto", size: "compact", appearance: "interaction-only" }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
+                    <button onClick={() => void refreshRecap(dayStats)} disabled={busy} className={ghostBtn}>
+                      {recapCache ? "rewrite today's recap" : "write today's recap"}
+                    </button>
+                    {recapCache && (
+                      <span className="font-timer text-[10px] text-muted-foreground">
+                        updated {cacheAge(recapCache.generatedAt)}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {view === "stats" && dashStats && (
+            <StatsPanel stats={dashStats} window={dashWindow} onWindowChange={setDashWindow} />
           )}
         </div>
       )}

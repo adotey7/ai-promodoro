@@ -5,6 +5,7 @@ import {
   formatMMSS,
   initialState,
   parseOverrides,
+  parseUrlDurations,
   pause,
   phaseAfter,
   remainingMs,
@@ -47,6 +48,13 @@ describe("state machine — spec 001 test list", () => {
     expect(phaseAfter("focus", 3)).toBe("break");
     expect(phaseAfter("focus", 4)).toBe("long-break");
     expect(phaseAfter("break", 4)).toBe("focus");
+  });
+
+  it("2b (spec 012 F3): custom longBreakEvery is honored; default stays 4", () => {
+    expect(phaseAfter("focus", 3, 3)).toBe("long-break");
+    expect(phaseAfter("focus", 2, 3)).toBe("break");
+    expect(phaseAfter("focus", 6, 6)).toBe("long-break");
+    expect(phaseAfter("focus", 4, 4)).toBe("long-break"); // default path unchanged
   });
 
   it("3: reset returns to a fresh idle focus, zeroing the cycle, without producing a log entry", () => {
@@ -120,12 +128,34 @@ describe("state machine — spec 001 test list", () => {
     expect(parseOverrides("?focus=banana")).toEqual(DEFAULT_DURATIONS);
   });
 
+  it("parseUrlDurations (spec 012 F6): only present params → Partial; absent keys omitted", () => {
+    expect(parseUrlDurations("?focus=30s")).toEqual({ focusMs: 30_000 });
+    expect(parseUrlDurations("?focus=5m&long=2m")).toEqual({ focusMs: 300_000, longBreakMs: 120_000 });
+    expect(parseUrlDurations("?focus=banana")).toEqual({}); // garbage → nothing
+    expect(parseUrlDurations("")).toEqual({});
+  });
+
   it("restore: running interval that ended while away auto-completes into next phase", () => {
     const running = start(initialState(), T0, D);
     const { state, entry } = restore(running, T0 + D.focusMs + 5_000, D);
     expect(state.phase).toBe("break");
     expect(state.status).toBe("idle");
     expect(entry?.type).toBe("focus");
+  });
+
+  it("complete/restore honor a custom longBreakEvery (spec 012 F3)", () => {
+    // 3rd focus with every=3 → long break
+    const third = start({ ...initialState(), focusCount: 2 }, T0, D);
+    const done = complete(third, T0 + D.focusMs + 1, D, 3);
+    expect(done?.state.phase).toBe("long-break");
+    // same input, default every=4 → short break (defaults unchanged)
+    const dflt = complete(third, T0 + D.focusMs + 1, D);
+    expect(dflt?.state.phase).toBe("break");
+
+    // restore with a custom every auto-completes into the right next phase
+    const running = start({ ...initialState(), focusCount: 2 }, T0, D);
+    const { state } = restore(running, T0 + D.focusMs + 5_000, D, 3);
+    expect(state.phase).toBe("long-break");
   });
 
   it("restore: malformed persisted data falls back to initial state", () => {

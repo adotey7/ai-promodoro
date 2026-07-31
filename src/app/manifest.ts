@@ -1,7 +1,8 @@
 import type { MetadataRoute } from "next";
 
-// Spec 005 F5: installable PWA shell. No service worker (D3) — the manifest +
-// icons alone make the app installable; every reload is a fresh load.
+// Spec 005 F5 + spec 007: installable PWA shell. The manifest + icons make the
+// app installable; public/sw.js (spec 007) adds an offline shell and a
+// service-worker-held completion cue when the tab is closed or suspended.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "AI Pomodoro",

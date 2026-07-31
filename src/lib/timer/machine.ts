@@ -43,10 +43,11 @@ export function durationFor(phase: Phase, d: Durations): number {
   return phase === "focus" ? d.focusMs : phase === "break" ? d.breakMs : d.longBreakMs;
 }
 
-/** Phase queued after `phase` completes. For focus, pass the post-increment count. */
-export function phaseAfter(completed: Phase, focusCount: number): Phase {
+/** Phase queued after `phase` completes. For focus, pass the post-increment count.
+ *  Spec 012 F3 — the cycle length is configurable, defaulting to the classic 4. */
+export function phaseAfter(completed: Phase, focusCount: number, longBreakEvery: number = LONG_BREAK_EVERY): Phase {
   if (completed !== "focus") return "focus";
-  return focusCount % LONG_BREAK_EVERY === 0 ? "long-break" : "break";
+  return focusCount % longBreakEvery === 0 ? "long-break" : "break";
 }
 
 export function start(s: TimerState, now: number, d: Durations): TimerState {
@@ -104,6 +105,7 @@ export function complete(
   s: TimerState,
   now: number,
   d: Durations,
+  longBreakEvery: number = LONG_BREAK_EVERY,
 ): { state: TimerState; entry: CompletedInterval } | null {
   if (s.status !== "running" || s.endsAt == null || now < s.endsAt) return null;
   const focusCount = s.phase === "focus" ? s.focusCount + 1 : s.focusCount;
@@ -115,7 +117,7 @@ export function complete(
   };
   return {
     state: {
-      phase: phaseAfter(s.phase, focusCount),
+      phase: phaseAfter(s.phase, focusCount, longBreakEvery),
       status: "idle",
       endsAt: null,
       remainingMsWhenPaused: null,
@@ -132,8 +134,17 @@ export function remainingMs(s: TimerState, now: number, d: Durations): number {
   return durationFor(s.phase, d);
 }
 
-/** D4: dev/test duration overrides, e.g. ?focus=30s&break=10s&long=20s (bare number = seconds). */
+/** D4: dev/test duration overrides, e.g. `?focus=30s&break=10s&long=20s` (bare number = seconds). */
 export function parseOverrides(search: string): Durations {
+  return { ...DEFAULT_DURATIONS, ...parseUrlDurations(search) };
+}
+
+/**
+ * Spec 012 F6 — parse only the params *actually present* into a `Partial<Durations>`
+ * (same grammar as parseOverrides), so a bare `?focus=30s` never stomps the
+ * break/long values the user set in settings. page.tsx feeds this to TimerScreen.
+ */
+export function parseUrlDurations(search: string): Partial<Durations> {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const parse = (raw: string | null): number | null => {
     if (!raw) return null;
@@ -142,11 +153,14 @@ export function parseOverrides(search: string): Durations {
     const n = Number(m[1]);
     return m[2] === "m" ? n * 60_000 : n * 1_000;
   };
-  return {
-    focusMs: parse(params.get("focus")) ?? DEFAULT_DURATIONS.focusMs,
-    breakMs: parse(params.get("break")) ?? DEFAULT_DURATIONS.breakMs,
-    longBreakMs: parse(params.get("long")) ?? DEFAULT_DURATIONS.longBreakMs,
-  };
+  const out: Partial<Durations> = {};
+  const focus = parse(params.get("focus"));
+  if (focus !== null) out.focusMs = focus;
+  const brk = parse(params.get("break"));
+  if (brk !== null) out.breakMs = brk;
+  const long = parse(params.get("long"));
+  if (long !== null) out.longBreakMs = long;
+  return out;
 }
 
 export function formatMMSS(ms: number): string {
@@ -161,6 +175,7 @@ export function restore(
   raw: unknown,
   now: number,
   d: Durations,
+  longBreakEvery: number = LONG_BREAK_EVERY,
 ): { state: TimerState; entry: CompletedInterval | null } {
   const s = raw as Partial<TimerState> | null;
   const valid =
@@ -179,7 +194,7 @@ export function restore(
     focusCount: Math.max(0, Math.floor(s.focusCount!)),
   };
   if (state.status === "running") {
-    const done = complete(state, now, d);
+    const done = complete(state, now, d, longBreakEvery);
     if (done) return done; // interval ended while the page was closed
   }
   return { state, entry: null };

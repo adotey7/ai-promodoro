@@ -6,10 +6,12 @@
 // is code-split so its chat/coach/Turnstile code never ships in the initial
 // route bundle.
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { ListChecks, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
+import { AudioLines, ListChecks, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { SettingsPanel } from "@/components/SettingsPanel";
 import {
   durationFor,
   formatMMSS,
@@ -17,9 +19,13 @@ import {
   type Durations,
   type Phase,
 } from "@/lib/timer/machine";
+import { effectiveDurations, effectiveLongBreakEvery } from "@/lib/timer/settings";
 import { usePomodoro } from "@/lib/timer/usePomodoro";
 import { useTasks } from "@/lib/tasks/useTasks";
 import { chime, notifyCompletion, requestNotifyPermission, unlockAudio } from "@/lib/cue";
+import { InterruptionPicker } from "@/components/InterruptionPicker";
+import { loadPrefs, onPrefsChange, savePrefs, type Prefs } from "@/lib/storage";
+import { SOUNDSCAPE_IDS, type SoundscapeId } from "@/lib/soundscape/engine";
 
 // PlanDock is heavy (chat thread, coach stats, Turnstile) and starts closed —
 // load it as a separate chunk. The loading fallback mirrors the closed pill so
@@ -44,9 +50,33 @@ const PHASE_UI: Record<Phase, { word: string; text: string; ring: string; dot: s
 const RING_R = 150;
 const RING_C = 2 * Math.PI * RING_R;
 
-export function TimerScreen({ durations }: { durations: Durations }) {
+export function TimerScreen({ urlDurations }: { urlDurations: Partial<Durations> }) {
   const tasks = useTasks();
   const { tickActive } = tasks;
+
+  // Spec 012 — settings live in prefs and are merged with URL dev overrides
+  // (F6: defaults ⊕ prefs.durations ⊕ url). Subscribing to onPrefsChange makes
+  // every panel edit apply instantly: durations re-derive for the next
+  // interval (D3), and volume/auto-pause/long-break-every flow to the hook.
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
+  useEffect(() => onPrefsChange(setPrefs), []);
+
+  // Stable across renders unless prefs or the URL actually change — the timer
+  // hook's tick interval depends on this identity, so don't recreate it each render.
+  const durations = useMemo(() => effectiveDurations(prefs, urlDurations), [prefs, urlDurations]);
+  const longBreakEvery = effectiveLongBreakEvery(prefs);
+  const scape = prefs.soundscape;
+
+  const savePrefsPatch = useCallback((patch: Partial<Prefs>) => {
+    savePrefs({ ...loadPrefs(), ...patch });
+  }, []);
+
+  function cycleScape() {
+    const idx = scape === null ? -1 : SOUNDSCAPE_IDS.indexOf(scape);
+    const next: SoundscapeId | null = SOUNDSCAPE_IDS[idx + 1] ?? null; // null → coffee → dusk → study → null
+    savePrefsPatch({ soundscape: next });
+  }
+
   // F6: only logged **focus** intervals tick the attached task (breaks don't count).
   const onLogged = useCallback(
     (entry: CompletedInterval) => {
@@ -56,7 +86,11 @@ export function TimerScreen({ durations }: { durations: Durations }) {
     },
     [tickActive],
   );
-  const { state, remaining, startNow, pauseNow, resetNow, skipNow } = usePomodoro(durations, onLogged);
+  const { state, remaining, startNow, pauseNow, resetNow, skipNow, awayPaused } = usePomodoro(
+    durations,
+    onLogged,
+    { longBreakEvery, autoPause: prefs.autoPause },
+  );
 
   // Spec 005 D2: the start/resume click is the user gesture that unlocks the
   // AudioContext and (once per session) asks for notification permission.
@@ -82,6 +116,21 @@ export function TimerScreen({ durations }: { durations: Durations }) {
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-background text-foreground">
+      {/* App-level utilities (theme, soundscape) live outside the dock so they're
+          reachable even with it closed — and the dock header stays navigation-only. */}
+      <div className="fixed right-5 top-5 z-30 flex items-center gap-3">
+        <ThemeToggle />
+        <button
+          aria-label={scape === null ? "Enable ambient soundscape" : `Ambient soundscape: ${scape}`}
+          onClick={cycleScape}
+          className={`transition-colors ${scape === null ? "text-muted-foreground hover:text-foreground" : "text-foreground"}`}
+        >
+          <AudioLines className="size-3.5" />
+        </button>
+        {/* Spec 012 F1 — settings entry stays in the cluster (dock is nav-only). */}
+        <SettingsPanel prefs={prefs} onSave={savePrefsPatch} />
+      </div>
+
       <div
         className={`relative flex min-h-screen flex-col items-center justify-center gap-8 px-6 transition-opacity duration-500 ${
           state.status === "paused" ? "opacity-50" : ""
@@ -142,7 +191,11 @@ export function TimerScreen({ durations }: { durations: Durations }) {
         </div>
 
         <p className="h-4 font-timer text-[11px] uppercase tracking-[0.3em] text-muted-foreground">
-          {state.status === "paused" ? "paused" : ""}
+          {state.status === "paused"
+            ? awayPaused
+              ? "paused while you were away"
+              : "paused"
+            : ""}
         </p>
 
         <div className="flex items-center gap-6">
@@ -188,6 +241,12 @@ export function TimerScreen({ durations }: { durations: Durations }) {
                 <RotateCcw className="mr-2 size-4" /> reset
               </Button>
             </>
+          )}
+
+          {/* Spec 008 F1: quiet ghost control, only while a focus interval runs.
+              NF4: no count, no badge — one icon, tap to log, picker closes. */}
+          {state.phase === "focus" && state.intervalStartedAt !== null && (
+            <InterruptionPicker focusStartedAt={state.intervalStartedAt} />
           )}
         </div>
       </div>

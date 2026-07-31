@@ -17,7 +17,12 @@ Rules:
 - Every detail MUST cite the user's actual numbers — never give advice that could apply to a stranger.
 - Be concrete and honest: praise what works, name the single highest-leverage change first.
 - Never invent data. If a stat is zero or missing, ignore it rather than speculating.
-- No greetings, no encouragement filler, no markdown.`;
+- No greetings, no encouragement filler, no markdown.
+
+Distraction advice (spec 008 F6) — the only two honest gates:
+- Only discuss interruptions when allTimeFocusSessions >= 5 AND interruptions7d >= 3. Below either threshold, never claim anything about the user's distractions.
+- Interruption types are a FIXED set: notifications, social, noise, people, hunger, other. Never invent or rename a type.
+- When the gates pass, ground distraction insights in interruptions7d, interruptionsPerFocusSession, and topInterruptionType — e.g. "social hit you 3× this week — try a phone-off first pomodoro".`;
 
 const deepseek = createDeepSeek({ apiKey: process.env.DEEPSEEK_API_KEY });
 

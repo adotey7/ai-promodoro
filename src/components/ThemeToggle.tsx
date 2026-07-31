@@ -1,9 +1,9 @@
 "use client";
 
-// Theme toggle for the plan dock header. Three-state cycle: light → dark →
-// system (follows the OS), matching the app's persisted theme preference.
-// The current mode is shown as Sun / Moon / Monitor and the label names the
-// *next* mode, so one click always takes you somewhere predictable.
+// Theme toggle for the timer screen's utility cluster. Three-state cycle:
+// light → dark → system (follows the OS), matching the app's persisted theme
+// preference. The current mode is shown as Sun / Moon / Monitor and the label
+// names the *next* mode, so one click always takes you somewhere predictable.
 
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme, type Theme } from "@/lib/theme";

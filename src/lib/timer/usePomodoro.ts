@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { appendLog, loadState, saveState } from "@/lib/storage";
+import { appendLog, loadPrefs, loadState, onPrefsChange, saveState } from "@/lib/storage";
+import { swCancelCue, swScheduleCue } from "@/lib/sw";
+import { shouldScapePlay, setScapeVolume, startScape, stopScape } from "@/lib/soundscape/engine";
+import {
+  autoPauseEnabled,
+  HIDDEN_GRACE_MS,
+  IDLE_PAUSE_MS,
+  setupIdleDetection,
+  shouldPauseHidden,
+  type IdleEnv,
+} from "./away";
 import {
   complete,
   DEFAULT_DURATIONS,
@@ -22,7 +32,9 @@ const TICK_MS = 250;
 export function usePomodoro(
   overrides: Durations = DEFAULT_DURATIONS,
   onEntry?: (entry: CompletedInterval) => void, // spec 002 F6: tasks tick on logged focus
+  opts: { longBreakEvery?: number; autoPause?: boolean } = {},
 ) {
+  const { longBreakEvery, autoPause } = opts;
   const [state, setState] = useState<TimerState>(initialState);
   const [now, setNow] = useState(() => Date.now());
   // The last *displayed* whole second of remaining time. The interval keeps a
@@ -42,10 +54,60 @@ export function usePomodoro(
     stateRef.current = state;
   }, [state]);
 
+  // Spec 009 F1/F2 — the away-pause state machine. `hiddenAt` is checked on
+  // each 250ms tick (no setTimeout, no extra scheduling) and the pause uses the
+  // same `pause` action as the manual button. The machine is untouched (NF1).
+  const hiddenAtRef = useRef<number | null>(null);
+  const idleHandleRef = useRef<{ stop: () => void } | null>(null);
+  // F3: surfaced to the UI so a hidden/idle pause is explainable, never silent.
+  const [awayPaused, setAwayPaused] = useState(false);
+
+  // Spec 011 F4 — the soundscape may only sound on visible running focus. The
+  // visibility listener feeds this so a tab-hide fades the bed out instantly.
+  const [isHidden, setIsHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+
+  // F1: record when the tab goes hidden; clear on return. Initializes from the
+  // current state too, so a page that mounts in a backgrounded tab still starts
+  // its grace timer.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => {
+      const hidden = document.visibilityState === "hidden";
+      hiddenAtRef.current = hidden ? Date.now() : null;
+      setIsHidden(hidden);
+    };
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      idleHandleRef.current?.stop();
+    };
+  }, []);
+
+  // Spec 011 F4/D3 — the ambient bed tracks focus+running+visible. Subscribing
+  // to prefs changes (not just reading once) makes the dock toggle switch the
+  // sound *live*, even mid-interval; the version bump re-runs this effect.
+  const [prefsVersion, setPrefsVersion] = useState(0);
+  useEffect(() => onPrefsChange(() => setPrefsVersion((v) => v + 1)), []);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    // Spec 012 F5 — apply the stored volume live on any prefs change, then
+    // re-evaluate the bed (the volume effect and the play/stop effect share
+    // this one version-bump trigger).
+    setScapeVolume(loadPrefs().scapeVolume ?? 1);
+    if (shouldScapePlay(state, isHidden)) {
+      startScape(loadPrefs().soundscape);
+    } else {
+      stopScape();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, isHidden, prefsVersion]);
+
   // F7/D5: restore persisted state after mount (server render always shows `initial`).
   useEffect(() => {
     if (hydrated.current) return; // StrictMode replays this effect in dev
-    const { state: restored, entry } = restore(loadState(), Date.now(), overrides);
+    const { state: restored, entry } = restore(loadState(), Date.now(), overrides, longBreakEvery);
     if (entry) {
       appendLog(entry); // interval completed while the page was closed
       onEntryRef.current?.(entry);
@@ -57,6 +119,18 @@ export function usePomodoro(
 
   useEffect(() => {
     if (hydrated.current) saveState(state);
+  }, [state]);
+
+  // spec 007 F3/D4: keep the SW fallback cue in sync with the running interval.
+  // Observation only — the machine is untouched (F5). Schedule when running
+  // (covers start *and* a hydrated running interval); cancel otherwise.
+  useEffect(() => {
+    if (!hydrated.current) return;
+    if (state.status === "running" && state.endsAt != null) {
+      swScheduleCue(state.phase, state.endsAt);
+    } else {
+      swCancelCue();
+    }
   }, [state]);
 
   // Tick: recompute from the clock (NF1 — never trust a counter), auto-complete at endsAt.
@@ -71,15 +145,27 @@ export function usePomodoro(
         lastShownSec.current = shown;
         setNow(t);
       }
-      const done = complete(s, t, overrides);
+      const done = complete(s, t, overrides, longBreakEvery);
       if (done) {
+        swCancelCue(done.entry.completedAt); // F4: de-dup before the in-page cue fires
         appendLog(done.entry); // D3: only natural completions are logged
         onEntryRef.current?.(done.entry);
         setState(done.state);
+        return; // completed intervals don't also pause
+      }
+
+      // Spec 009 F1/F2: grace already elapsed while hidden → honest pause.
+      // Monotonic (D4): pause only fires on `running` focus; once paused this
+      // predicate is false forever. No auto-resume (D2). Spec 012 F4: the
+      // whole feature can be disabled via prefs (autoPause: false).
+      if (autoPauseEnabled(autoPause) && shouldPauseHidden(s, t, hiddenAtRef.current)) {
+        hiddenAtRef.current = null;
+        setState((cur) => pause(cur, t));
+        setAwayPaused(true);
       }
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [overrides]);
+  }, [overrides, longBreakEvery, autoPause]);
 
   const startNow = useCallback(() => {
     // Use one fresh clock sample for both endsAt and the render `now`, so the
@@ -87,11 +173,46 @@ export function usePomodoro(
     // overshoot → no 25:01 flicker on play/resume).
     const t = Date.now();
     setNow(t);
+    setAwayPaused(false); // F3: any user resume clears the away hint
     setState((s) => start(s, t, overrides));
-  }, [overrides]);
+
+    // F4: request Idle Detection from the user start gesture (spec 005 F3
+    // pattern). Lazy + one-shot: already wired → leave it alone. Spec 012 F4:
+    // never requested when auto-pause is off.
+    if (autoPauseEnabled(autoPause) && !idleHandleRef.current) {
+      void setupIdleDetection(globalThis as IdleEnv, IDLE_PAUSE_MS, (userState) => {
+        // Pause only on *visible* inactivity (F4) — a hidden tab is the F1
+        // path, and once paused the status guard keeps this monotonic (D4).
+        if (
+          autoPauseEnabled(autoPause) &&
+          userState === "idle" &&
+          (typeof document === "undefined" || document.visibilityState === "visible") &&
+          stateRef.current.status === "running" &&
+          stateRef.current.phase === "focus"
+        ) {
+          setState((cur) => pause(cur, Date.now()));
+          setAwayPaused(true);
+        }
+      }).then((handle) => {
+        if (handle) idleHandleRef.current = handle;
+      });
+    }
+  }, [overrides, autoPause]);
+
+  // Spec 012 F4 — toggling auto-pause off live must also stop an already-wired
+  // Idle Detector (and vice-versa, the start gesture re-requests it).
+  useEffect(() => {
+    if (!autoPauseEnabled(autoPause)) {
+      idleHandleRef.current?.stop();
+      idleHandleRef.current = null;
+    }
+  }, [autoPause]);
   const pauseNow = useCallback(() => setState((s) => pause(s, Date.now())), []);
-  const resetNow = useCallback(() => setState(() => reset()), []);
+  const resetNow = useCallback(() => {
+    setAwayPaused(false);
+    setState(() => reset());
+  }, []);
   const skipNow = useCallback(() => setState((s) => skip(s)), []);
 
-  return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow, skipNow };
+  return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow, skipNow, awayPaused };
 }

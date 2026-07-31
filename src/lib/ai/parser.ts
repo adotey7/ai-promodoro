@@ -94,6 +94,24 @@ export function parseInsights(raw: unknown): Insight[] {
   return insights.slice(0, MAX_INSIGHTS);
 }
 
+// --- End-of-day recap (spec 010 F3) ------------------------------------------
+//
+// A single honest paragraph ≤ ~200 words. Wire shape is { recap }. The recap is
+// the one place where prose is the product — so the contract only bounds length
+// and non-emptiness; the honesty gate is the prompt itself (F4).
+
+export const recapSchema = z.object({
+  recap: z.string().min(1).max(1200),
+});
+
+export function parseRecap(raw: unknown): string {
+  const r = recapSchema.safeParse(raw);
+  if (!r.success) throw new ParserError("AI reply does not match the recap contract");
+  const recap = r.data.recap.trim();
+  if (!recap) throw new ParserError("recap must be non-empty");
+  return recap;
+}
+
 // --- Conversational planner (spec 004 F3) ------------------------------------
 //
 // One AI turn is either conversation or a proposal. Wire shape is a
