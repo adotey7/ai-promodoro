@@ -17,14 +17,6 @@ function focus(daysAgo: number, hour: number, plannedMin = 25): CompletedInterva
   };
 }
 
-function task(over: Partial<TaskListState["tasks"][number]>): TaskListState {
-  return {
-    goal: "g",
-    activeTaskId: null,
-    tasks: [{ id: "t1", title: "t", estPomodoros: 2, donePomodoros: 0, done: false, ...over }],
-  };
-}
-
 describe("computeStats — empty state (test #1)", () => {
   it("empty log → all zeros, no best window, honesty gate closed", () => {
     const s = computeStats([], emptyTaskList, NOW);

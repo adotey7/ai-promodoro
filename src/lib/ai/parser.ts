@@ -25,7 +25,7 @@ const apiTask = z.object({
 
 export const taskListSchema = z.object({
   kind: z.literal("tasks"),
-  tasks: z.array(apiTask).min(4).max(8),
+  tasks: z.array(apiTask).min(1).max(8),
 });
 
 export const questionsSchema = z.object({
@@ -109,7 +109,7 @@ export const chatReplySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("proposal"),
     text: z.string().min(1).max(1200),
-    tasks: z.array(apiTask).min(4).max(8),
+    tasks: z.array(apiTask).min(1).max(8),
   }),
 ]);
 

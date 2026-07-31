@@ -58,7 +58,7 @@ describe("parseBreakdown â€” tasks", () => {
       null,
       "not an object",
       { kind: "tasks" }, // missing tasks array
-      { kind: "tasks", tasks: [{ title: "only one task", estPomodoros: 1 }] }, // < 4 tasks
+      { kind: "tasks", tasks: [] }, // empty tasks array (below min 1)
       { kind: "tasks", tasks: validTasks.tasks.map((t) => ({ ...t, title: "" })) }, // empty title
       { kind: "unknown-kind" },
     ];
@@ -83,6 +83,17 @@ describe("parseBreakdown â€” tasks", () => {
         tasks: Array.from({ length: 9 }, (_, i) => ({ title: `t${i}`, estPomodoros: 1 })),
       }),
     ).toThrow(ParserError);
+  });
+
+  it("single-task breakdown accepted (min 1, the 'read a 30 min book' case)", () => {
+    const r = parseBreakdown({
+      kind: "tasks",
+      tasks: [{ title: "Read for 30 minutes", estPomodoros: 1 }],
+    });
+    if (r.kind !== "tasks") throw new Error("expected tasks");
+    expect(r.tasks).toHaveLength(1);
+    expect(r.tasks[0].title).toBe("Read for 30 minutes");
+    expect(r.tasks[0].estPomodoros).toBe(1);
   });
 });
 
@@ -120,7 +131,7 @@ describe("parseInsights ï¿½ spec 003 test #7", () => {
   });
 });
 
-describe("parseChatReply — spec 004", () => {
+describe("parseChatReply ï¿½ spec 004", () => {
   const fourTasks = [
     { title: "a", estPomodoros: 1 },
     { title: "b", estPomodoros: 2 },
@@ -167,11 +178,22 @@ describe("parseChatReply — spec 004", () => {
       { kind: "unknown" },
       { kind: "message" }, // missing text
       { kind: "message", text: "" }, // empty text
-      { kind: "proposal", text: "p", tasks: [{ title: "x", estPomodoros: 1 }] }, // < 4 tasks
+      { kind: "proposal", text: "p", tasks: [] }, // empty tasks (below min 1)
       { kind: "proposal", text: "p", tasks: Array.from({ length: 9 }, (_, i) => ({ title: "t" + i, estPomodoros: 1 })) }, // > 8
     ]) {
       expect(() => parseChatReply(bad)).toThrow(ParserError);
     }
+  });
+
+  it("#1 single-task proposal accepted (min 1, the 'read a 30 min book' case)", () => {
+    const r = parseChatReply({
+      kind: "proposal",
+      text: "Here's the plan:",
+      tasks: [{ title: "Read book for 30 minutes", estPomodoros: 1 }],
+    });
+    if (r.kind !== "proposal") throw new Error("expected proposal");
+    expect(r.tasks).toHaveLength(1);
+    expect(r.tasks[0].estPomodoros).toBe(1);
   });
 });
 

@@ -6,8 +6,15 @@
 // no tints borrowed from the timer theme (the timer keeps its own identity).
 
 import { memo, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowUp, Compass, ListChecks, Loader2, Play, X } from "lucide-react";
-import { Turnstile } from "@marsidev/react-turnstile";
+import { ThemeToggle } from "@/components/ThemeToggle";
+// Turnstile is a third-party script that only matters when the server asks for
+// a human check — load the chunk (and its script) only at that moment instead
+// of shipping it with every dock session.
+const Turnstile = dynamic(() => import("@marsidev/react-turnstile").then((m) => m.Turnstile), {
+  ssr: false,
+});
 import { parseChatReply, parseInsights, ParserError, type Insight } from "@/lib/ai/parser";
 import {
   estimateMinutes,
@@ -32,10 +39,10 @@ interface Props {
 }
 
 const input =
-  "w-full border-b border-neutral-800 bg-transparent py-2 text-sm outline-none placeholder:text-neutral-600 focus:border-neutral-500 transition-colors";
+  "w-full border-b border-border bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-muted-foreground transition-colors";
 const primaryBtn =
-  "rounded-md bg-white px-3 py-1.5 text-xs font-medium text-black transition-colors hover:bg-neutral-200 disabled:opacity-40";
-const ghostBtn = "text-xs text-neutral-400 transition-colors hover:text-white disabled:opacity-40";
+  "rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-colors hover:bg-foreground/80 disabled:opacity-40";
+const ghostBtn = "text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40";
 
 // memo: the parent's timer ticks every second; the dock only re-renders when
 // its own props/state actually change.
@@ -58,6 +65,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   // Spec 004 D1/D5 — the plan tab IS the chat; transcript in memory only.
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(""); // last-sent text, kept hidden so a failed send retries losslessly
   const [appliedIdx, setAppliedIdx] = useState<number>(-1); // D3/F5: which proposal was applied
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,11 +74,20 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   const [gateNeeded, setGateNeeded] = useState(false);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const wasBusyRef = useRef(false);
 
   useEffect(() => {
     // Keep the composer-visible end of the thread in view as it grows.
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
   }, [thread, busy]);
+
+  // busy disables the textarea (which blurs it on send); hand focus back to the
+  // composer whenever a send settles — success or failure.
+  useEffect(() => {
+    if (wasBusyRef.current && !busy) inputRef.current?.focus();
+    wasBusyRef.current = busy;
+  }, [busy]);
 
   // Coach (spec 003): stats recomputed whenever the coach view is opened;
   // insights come from cache first and only refresh on an explicit click (D4).
@@ -126,6 +143,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     const entry: ThreadEntry = { role: "user", text };
     const next = [...thread, entry];
     setThread(next);
+    setDraft(""); // standard chat UX: composer clears the moment you send
+    setPending(text); // hidden copy so a failed send retries losslessly
     setBusy(true);
     setError(null);
     try {
@@ -159,7 +178,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
           ? { role: "assistant" as const, kind: "message" as const, text: reply.text }
           : { role: "assistant" as const, kind: "proposal" as const, text: reply.text, tasks: reply.tasks },
       ]);
-      setDraft(""); // clear only on success — a failed send stays in the composer
+      setPending(""); // send succeeded — the hidden copy is no longer needed
     } catch (err) {
       setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
       setThread(thread);
@@ -179,8 +198,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
   function retry() {
     if (view === "coach" && stats) void refreshCoach(stats);
-    // On failure the user entry rolled back but the draft survived — resend it.
-    else if (draft.trim() && !busy) void sendChat(draft.trim());
+    // On failure the user entry rolled back but pending kept the text — resend it.
+    else if (pending.trim() && !busy) void sendChat(pending.trim());
     else setError(null);
   }
 
@@ -211,6 +230,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     // New goal = new conversation (D1): transcript and applied plan both clear
     setThread([]);
     setDraft("");
+    setPending("");
     setError(null);
     setAppliedIdx(-1);
     onReplace("", []);
@@ -220,23 +240,23 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     <div className="fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-3">
       {(open || exiting) && (
         <div
-          className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-neutral-800 bg-black shadow-[0_16px_48px_rgba(0,0,0,0.8)] will-change-transform ${
+          className={`w-[min(24rem,calc(100vw-2rem))] origin-bottom overflow-hidden rounded-lg border border-border bg-background shadow-[0_16px_48px_rgba(0,0,0,0.25)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.8)] will-change-transform ${
             exiting
               ? "animate-out fade-out zoom-out-95 slide-out-to-bottom-2 fill-mode-forwards duration-150 ease-in"
               : "animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200 ease-out"
           }`}
         >
-          <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
             <div className="flex items-center gap-4">
               <button
                 onClick={() => setView("plan")}
-                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "plan" ? "text-white" : "text-neutral-500 hover:text-neutral-300"}`}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "plan" ? "text-foreground" : "text-muted-foreground hover:text-foreground/80"}`}
               >
                 <ListChecks className="size-3" /> plan
               </button>
               <button
                 onClick={() => setView("coach")}
-                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "coach" ? "text-white" : "text-neutral-500 hover:text-neutral-300"}`}
+                className={`flex items-center gap-2 font-timer text-[11px] uppercase tracking-[0.25em] transition-colors ${view === "coach" ? "text-foreground" : "text-muted-foreground hover:text-foreground/80"}`}
               >
                 <Compass className="size-3" /> coach
               </button>
@@ -249,10 +269,11 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
               >
                 new goal
               </button>
+              <ThemeToggle />
               <button
                 aria-label="Close plan"
                 onClick={closeDock}
-                className="text-neutral-500 transition-colors hover:text-white"
+                className="text-muted-foreground transition-colors hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -260,9 +281,9 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
           </div>
 
           {error && (
-            <div className="flex items-center justify-between gap-3 border-b border-red-900/60 bg-red-950/40 px-4 py-2">
-              <p className="font-timer text-xs text-red-400">{errorMessage(error)}</p>
-              <button onClick={retry} className="text-xs text-red-300 underline underline-offset-2 hover:text-white">
+            <div className="flex items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2">
+              <p className="font-timer text-xs text-destructive">{errorMessage(error)}</p>
+              <button onClick={retry} className="text-xs text-destructive underline underline-offset-2 hover:text-foreground">
                 retry
               </button>
             </div>
@@ -273,22 +294,22 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
               {/* Applied plan stays pinned above the conversation — the chat
                   refines; the list is what actually drives the timer. */}
               {tasksHavingList.length > 0 && (
-                <div className="border-b border-neutral-800">
-                  <p className="truncate px-4 pt-2 font-timer text-[11px] text-neutral-500">{goal}</p>
+                <div className="border-b border-border">
+                  <p className="truncate px-4 pt-2 font-timer text-[11px] text-muted-foreground">{goal}</p>
                   <ul className="mt-1 max-h-40 overflow-y-auto">
                     {tasksHavingList.map((task) => {
                       const isActive = task.id === activeTaskId;
                       return (
-                        <li key={task.id} className="border-b border-neutral-900 px-4 py-1.5 last:border-b-0">
+                        <li key={task.id} className="border-b border-muted px-4 py-1.5 last:border-b-0">
                           <div className="flex items-center gap-2.5">
                             <input
                               type="checkbox"
                               checked={task.done}
                               onChange={() => onToggle(task.id)}
                               aria-label={`Mark ${task.title} done`}
-                              className="size-3.5 shrink-0 accent-white"
+                              className="size-3.5 shrink-0 accent-foreground"
                             />
-                            <span className={`min-w-0 flex-1 truncate text-sm ${task.done ? "text-neutral-600 line-through" : "text-neutral-200"}`}>
+                            <span className={`min-w-0 flex-1 truncate text-sm ${task.done ? "text-muted-foreground line-through" : "text-foreground"}`}>
                               {task.title}
                             </span>
                             {!task.done && (
@@ -299,10 +320,10 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                                 {Array.from({ length: task.estPomodoros }, (_, i) => (
                                   <span
                                     key={i}
-                                    className={`h-1 w-2.5 rounded-full ${i < task.donePomodoros ? "bg-white" : "bg-neutral-700"}`}
+                                    className={`h-1 w-2.5 rounded-full ${i < task.donePomodoros ? "bg-foreground" : "bg-foreground/15"}`}
                                   />
                                 ))}
-                                <span className="ml-1 font-timer text-[10px] tabular-nums text-neutral-500">
+                                <span className="ml-1 font-timer text-[10px] tabular-nums text-muted-foreground">
                                   ≈{estimateMinutes(task.estPomodoros, focusMinutes)}m
                                 </span>
                               </span>
@@ -313,13 +334,13 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                                 aria-label={isActive ? `Detach ${task.title} from the timer` : `Focus on ${task.title}`}
                                 className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-timer text-[10px] uppercase tracking-[0.15em] transition-colors ${
                                   isActive
-                                    ? "bg-white text-black"
-                                    : "border border-neutral-700 text-neutral-300 hover:border-neutral-300 hover:bg-white hover:text-black"
+                                    ? "bg-foreground text-background"
+                                    : "border border-border text-muted-foreground hover:border-foreground/40 hover:bg-foreground hover:text-background"
                                 }`}
                               >
                                 {isActive ? (
                                   <>
-                                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                                    <span className="size-1.5 animate-pulse rounded-full bg-accent-break-bright" />
                                     focusing
                                   </>
                                 ) : (
@@ -341,7 +362,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
               {/* The thread (F1) — user right/muted, AI left. */}
               <div ref={threadRef} className="max-h-72 overflow-y-auto px-4 py-3">
                 {thread.length === 0 && (
-                  <p className="py-2 text-center font-timer text-xs text-neutral-600">
+                  <p className="py-2 text-center font-timer text-xs text-muted-foreground">
                     describe your goal — we&apos;ll plan it together
                   </p>
                 )}
@@ -349,13 +370,13 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                   {thread.map((entry, i) =>
                     entry.role === "user" ? (
                       <li key={i} className="self-end text-right">
-                        <p className="inline-block max-w-[85%] rounded-md bg-neutral-900 px-3 py-1.5 text-left text-sm text-neutral-200">
+                        <p className="inline-block max-w-[85%] rounded-md bg-muted px-3 py-1.5 text-left text-sm text-foreground">
                           {entry.text}
                         </p>
                       </li>
                     ) : entry.kind === "message" ? (
                       <li key={i} className="self-start">
-                        <p className="max-w-[90%] text-sm leading-relaxed text-neutral-300">{entry.text}</p>
+                        <p className="max-w-[90%] text-sm leading-relaxed text-foreground">{entry.text}</p>
                       </li>
                     ) : i === appliedIdx || i !== latestProposalIndex(thread) ? (
                       // Applied (or superseded, D3) proposals collapse to a one-line
@@ -364,17 +385,17 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                         <div
                           className={`flex items-center gap-2 rounded-md border px-3 py-1.5 ${
                             i === appliedIdx
-                              ? "border-emerald-900/70 bg-emerald-950/20"
-                              : "border-neutral-900 opacity-60"
+                              ? "border-accent-break/40 bg-accent-break/10"
+                              : "border-border opacity-60"
                           }`}
                         >
-                          <p className="min-w-0 flex-1 truncate text-xs text-neutral-500">{entry.text}</p>
-                          <span className="shrink-0 font-timer text-[10px] tabular-nums text-neutral-500">
+                          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{entry.text}</p>
+                          <span className="shrink-0 font-timer text-[10px] tabular-nums text-muted-foreground">
                             {entry.tasks.reduce((s, t) => s + t.estPomodoros, 0)}🍅 ≈
                             {totalMinutes(entry.tasks, focusMinutes)}m
                           </span>
                           {i === appliedIdx && (
-                            <span className="shrink-0 font-timer text-[10px] uppercase tracking-[0.15em] text-emerald-500">
+                            <span className="shrink-0 font-timer text-[10px] uppercase tracking-[0.15em] text-accent-break">
                               applied ✓
                             </span>
                           )}
@@ -383,20 +404,20 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                     ) : (
                       // F4 — the single actionable proposal renders as a full card
                       <li key={i} className="self-stretch">
-                        <div className="rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2.5">
-                          <p className="text-xs leading-relaxed text-neutral-400">{entry.text}</p>
+                        <div className="rounded-md border border-border bg-card px-3 py-2.5">
+                          <p className="text-xs leading-relaxed text-muted-foreground">{entry.text}</p>
                           <ol className="mt-2 flex list-decimal flex-col gap-1 pl-4">
                             {entry.tasks.map((t) => (
-                              <li key={t.id} className="text-sm text-neutral-200">
+                              <li key={t.id} className="text-sm text-foreground">
                                 {t.title}
-                                <span className="ml-1.5 font-timer text-[10px] tabular-nums text-neutral-500">
+                                <span className="ml-1.5 font-timer text-[10px] tabular-nums text-muted-foreground">
                                   {t.estPomodoros}🍅 ≈{estimateMinutes(t.estPomodoros, focusMinutes)}m
                                 </span>
                               </li>
                             ))}
                           </ol>
-                          <div className="mt-2.5 flex items-center justify-between border-t border-neutral-900 pt-2">
-                            <span className="font-timer text-[10px] tabular-nums text-neutral-500">
+                          <div className="mt-2.5 flex items-center justify-between border-t border-muted pt-2">
+                            <span className="font-timer text-[10px] tabular-nums text-muted-foreground">
                               {entry.tasks.reduce((s, t) => s + t.estPomodoros, 0)}🍅 ≈
                               {totalMinutes(entry.tasks, focusMinutes)}m total
                             </span>
@@ -410,7 +431,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                   )}
                 </ol>
                 {busy && (
-                  <div className="mt-3 flex items-center gap-2 font-timer text-xs text-neutral-500">
+                  <div className="mt-3 flex items-center gap-2 font-timer text-xs text-muted-foreground">
                     <Loader2 className="size-3.5 animate-spin" /> thinking
                   </div>
                 )}
@@ -418,26 +439,27 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
               {/* Composer (F1) — swapped for the human check when gated (spec 006) */}
               {gateNeeded && turnstileSiteKey ? (
-                <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-2.5">
-                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-neutral-500">
+                <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
                     quick human check
                   </p>
                   <Turnstile
                     siteKey={turnstileSiteKey}
                     onSuccess={(token) => void onGateVerified(token)}
                     onError={() => setError("ai_gate_failed")}
-                    options={{ theme: "dark", size: "compact", appearance: "interaction-only" }}
+                    options={{ theme: "auto", size: "compact", appearance: "interaction-only" }}
                   />
                 </div>
               ) : (
                 <form
-                  className="flex items-end gap-2 border-t border-neutral-800 px-4 py-2.5"
+                  className="flex items-end gap-2 border-t border-border px-4 py-2.5"
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (draft.trim() && !busy) void sendChat(draft.trim());
                   }}
                 >
                   <textarea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -456,7 +478,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                     type="submit"
                     disabled={busy || !draft.trim()}
                     aria-label="Send message"
-                    className="shrink-0 rounded-md bg-white p-1.5 text-black transition-colors hover:bg-neutral-200 disabled:opacity-40"
+                    className="shrink-0 rounded-md bg-foreground p-1.5 text-background transition-colors hover:bg-foreground/80 disabled:opacity-40"
                   >
                     <ArrowUp className="size-3.5" />
                   </button>
@@ -472,20 +494,20 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                 <div className="pb-2">
                   {stats.allTimeFocusSessions < MIN_SESSIONS_FOR_COACH ? (
                     // F3: the honesty gate — no insight without data, no API call either
-                    <p className="font-timer text-xs text-neutral-400">
+                    <p className="font-timer text-xs text-muted-foreground">
                       {stats.allTimeFocusSessions}/{MIN_SESSIONS_FOR_COACH} focus sessions —{" "}
                       {MIN_SESSIONS_FOR_COACH - stats.allTimeFocusSessions} more until I have
                       something worth saying.
                     </p>
                   ) : (
-                    <p className="font-timer text-xs text-neutral-500">
+                    <p className="font-timer text-xs text-muted-foreground">
                       enough data — press refresh for your first read
                     </p>
                   )}
                 </div>
               )}
 
-              <div className="flex flex-wrap gap-x-4 gap-y-1 font-timer text-[11px] tabular-nums text-neutral-500">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-timer text-[11px] tabular-nums text-muted-foreground">
                 <span>{Math.round(stats.focusMinutes7d)}m · 7d</span>
                 <span>{stats.focusSessions7d} sessions</span>
                 <span>streak {stats.dayStreak}</span>
@@ -505,28 +527,28 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                 <ol className="mt-1 flex list-decimal flex-col gap-2.5 pl-4 pt-3">
                   {cache.insights.map((i) => (
                     <li key={i.title}>
-                      <p className="text-sm text-neutral-200">{i.title}</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-neutral-500">{i.detail}</p>
+                      <p className="text-sm text-foreground">{i.title}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{i.detail}</p>
                     </li>
                   ))}
                 </ol>
               )}
 
               {gateNeeded && turnstileSiteKey && (
-                <div className="mt-2 flex items-center justify-between gap-3 border-t border-neutral-900 pt-2">
-                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-neutral-500">
+                <div className="mt-2 flex items-center justify-between gap-3 border-t border-border pt-2">
+                  <p className="font-timer text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
                     quick human check
                   </p>
                   <Turnstile
                     siteKey={turnstileSiteKey}
                     onSuccess={(token) => void onGateVerified(token)}
                     onError={() => setError("ai_gate_failed")}
-                    options={{ theme: "dark", size: "compact", appearance: "interaction-only" }}
+                    options={{ theme: "auto", size: "compact", appearance: "interaction-only" }}
                   />
                 </div>
               )}
 
-              <div className="mt-3 flex items-center justify-between border-t border-neutral-900 pt-2">
+              <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
                 <button
                   onClick={() => void refreshCoach(stats)}
                   disabled={busy || stats.allTimeFocusSessions < MIN_SESSIONS_FOR_COACH}
@@ -535,7 +557,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                   refresh insights
                 </button>
                 {cache && (
-                  <span className="font-timer text-[10px] text-neutral-600">
+                  <span className="font-timer text-[10px] text-muted-foreground">
                     updated {cacheAge(cache.generatedAt)}
                   </span>
                 )}
@@ -547,7 +569,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
       <button
         onClick={() => (open ? closeDock() : setOpen(true))}
-        className="flex items-center gap-2 rounded-full border border-neutral-800 bg-black/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-neutral-300 backdrop-blur transition-colors hover:border-neutral-600 hover:text-white"
+        className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-4 py-2 font-timer text-[11px] uppercase tracking-[0.25em] text-muted-foreground backdrop-blur transition-colors hover:border-foreground/40 hover:text-foreground"
       >
         <ListChecks className="size-3.5" />
         {open ? "close" : "plan"}

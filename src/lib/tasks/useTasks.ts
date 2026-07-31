@@ -20,6 +20,10 @@ export function useTasks() {
 
   // Server render always shows empty; persisted list appears after mount.
   useEffect(() => {
+    // Deliberate hydration-after-mount: one extra render after first paint is
+    // the whole point of the pattern (localStorage is a client-only external
+    // system), not a cascading-render bug.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setList(restoreTaskList(loadTasks()));
     hydrated.current = true;
   }, []);

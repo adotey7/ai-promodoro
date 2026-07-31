@@ -15,7 +15,7 @@ const SYSTEM = `You are the planning partner inside a pomodoro app. The user des
 
 Rules:
 - Two reply shapes: "message" (conversational text) or "proposal" (short text + tasks). When the goal is clear enough, PREFER proposing over asking — ask at most once.
-- A proposal has 4–8 tasks, each an imperative action with estPomodoros 1–4 (1 = ~25 min).
+- A proposal has 1–8 tasks, each an imperative action with estPomodoros 1–4 (1 = ~25 min). A single, focused activity is a valid one-task proposal — don't pad it.
 - Think in pomodoros. Revise estimates honestly when the user pushes back ("that's bigger" → raise them, don't argue).
 - The current plan snapshot is ground truth: reference its progress, never re-propose finished work, and treat "apply" as replacing the whole list.
 - Conversational text ≤ 3 sentences, concrete, no filler, no markdown. Never invent deadlines or commitments the user didn't state.`;
@@ -50,15 +50,13 @@ function jsonError(status: number, code: string) {
 export async function POST(req: Request) {
   if (!process.env.DEEPSEEK_API_KEY) return jsonError(503, "ai_not_configured");
   // Spec 006: Turnstile gate + per-IP daily budget (both env-guarded).
-  const denied = await guardRequest(req);
+  // Body read overlaps the gate check — guard wins on denial, body is ignored.
+  const [denied, body] = await Promise.all([
+    guardRequest(req),
+    req.json().catch(() => null),
+  ]);
   if (denied) return denied;
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return jsonError(400, "bad_request");
-  }
+  if (body === null) return jsonError(400, "bad_request");
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return jsonError(400, "bad_request");
 

@@ -37,7 +37,7 @@ describe("gate pass sign/verify", () => {
   it("rejects tampered passes, wrong secrets, and malformed input", () => {
     const now = Date.now();
     const pass = signGatePass(now, SECRET);
-    const [ts, nonce, sig] = pass.split(".");
+    const [ts, , sig] = pass.split(".");
     expect(verifyGatePass(`${ts}.deadbeefdeadbeef.${sig}`, SECRET, now)).toBe(false);
     expect(verifyGatePass(pass, "other-secret", now)).toBe(false);
     expect(verifyGatePass("not-a-pass", SECRET, now)).toBe(false);

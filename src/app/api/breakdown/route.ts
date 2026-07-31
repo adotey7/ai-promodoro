@@ -14,7 +14,7 @@ const SYSTEM = `You are a pomodoro task-breakdown assistant. Philosophy: momentu
 Rules:
 - Reply with EITHER clarifying questions OR a task breakdown, never both.
 - Ask questions only if the goal is too vague to act on — at most 3, each answerable in one sentence.
-- Otherwise emit 4–8 tasks the user can literally start in the next minute. Each starts with a verb, fits the scope of ONE sitting, and has estPomodoros as a whole number 1–4 (a task bigger than 4 must be split instead).
+- Otherwise emit 1–8 tasks the user can literally start in the next minute. Each starts with a verb, fits the scope of ONE sitting, and has estPomodoros as a whole number 1–4 (a task bigger than 4 must be split instead). A single, focused goal is a valid one-task breakdown — don't pad it.
 - When the user has answered questions, always emit the breakdown — never ask more questions.`;
 
 // Official provider (baseURL defaults to https://api.deepseek.com).
@@ -24,12 +24,6 @@ const deepseek = createDeepSeek({ apiKey: process.env.DEEPSEEK_API_KEY });
 
 type Mode = "interview" | "final";
 
-interface RequestBody {
-  goal?: unknown;
-  answers?: unknown;
-  mode?: unknown;
-}
-
 function jsonError(status: number, code: string) {
   return Response.json({ error: code }, { status });
 }
@@ -38,15 +32,13 @@ export async function POST(req: Request) {
   // NF1: never confirm/deny keys loudly — a missing key is a config error, not a hint.
   if (!process.env.DEEPSEEK_API_KEY) return jsonError(503, "ai_not_configured");
   // Spec 006: Turnstile gate + per-IP daily budget (both env-guarded).
-  const denied = await guardRequest(req);
+  // Body read overlaps the gate check — guard wins on denial, body is ignored.
+  const [denied, body] = await Promise.all([
+    guardRequest(req),
+    req.json().catch(() => null),
+  ]);
   if (denied) return denied;
-
-  let body: RequestBody;
-  try {
-    body = await req.json();
-  } catch {
-    return jsonError(400, "bad_request");
-  }
+  if (body === null) return jsonError(400, "bad_request");
 
   const goal = typeof body.goal === "string" ? body.goal.trim() : "";
   if (!goal || goal.length > 500) return jsonError(400, "bad_request");

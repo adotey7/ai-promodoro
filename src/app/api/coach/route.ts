@@ -28,15 +28,13 @@ function jsonError(status: number, code: string) {
 export async function POST(req: Request) {
   if (!process.env.DEEPSEEK_API_KEY) return jsonError(503, "ai_not_configured");
   // Spec 006: Turnstile gate + per-IP daily budget (both env-guarded).
-  const denied = await guardRequest(req);
+  // Body read overlaps the gate check — guard wins on denial, body is ignored.
+  const [denied, body] = await Promise.all([
+    guardRequest(req),
+    req.json().catch(() => null),
+  ]);
   if (denied) return denied;
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return jsonError(400, "bad_request");
-  }
+  if (body === null) return jsonError(400, "bad_request");
   const stats = coachStatsSchema.safeParse((body as { stats?: unknown })?.stats);
   if (!stats.success) return jsonError(400, "bad_request");
 

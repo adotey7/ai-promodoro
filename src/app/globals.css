@@ -40,6 +40,12 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-accent-focus: var(--accent-focus);
+  --color-accent-focus-bright: var(--accent-focus-bright);
+  --color-accent-break: var(--accent-break);
+  --color-accent-break-bright: var(--accent-break-bright);
+  --color-accent-long: var(--accent-long);
+  --color-accent-long-bright: var(--accent-long-bright);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -50,6 +56,7 @@
 }
 
 :root {
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -60,7 +67,7 @@
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
+  --muted: oklch(0.94 0 0);
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
@@ -82,9 +89,18 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Timer phase accents — light mode uses the 500/600 shades for contrast on
+     white; dark mode keeps the bright 300/400 shades. */
+  --accent-focus: oklch(0.586 0.253 17.585); /* rose-600 */
+  --accent-focus-bright: oklch(0.645 0.246 16.44); /* rose-500 */
+  --accent-break: oklch(0.596 0.145 163.225); /* emerald-600 */
+  --accent-break-bright: oklch(0.696 0.17 162.48); /* emerald-500 */
+  --accent-long: oklch(0.588 0.158 241.966); /* sky-600 */
+  --accent-long-bright: oklch(0.685 0.169 237.323); /* sky-500 */
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -116,6 +132,13 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  /* Timer phase accents — dark mode keeps the bright, dark-tuned shades. */
+  --accent-focus: oklch(0.721 0.167 22.6); /* rose-300 */
+  --accent-focus-bright: oklch(0.704 0.191 22.2); /* rose-400 */
+  --accent-break: oklch(0.845 0.143 164.978); /* emerald-300 */
+  --accent-break-bright: oklch(0.765 0.177 163.223); /* emerald-400 */
+  --accent-long: oklch(0.828 0.111 230.318); /* sky-300 */
+  --accent-long-bright: oklch(0.746 0.16 232.66); /* sky-400 */
 }
 
 @layer base {

@@ -1,8 +1,11 @@
 import { defineConfig } from "vitest/config";
-import tsconfigPaths from "vite-tsconfig-paths";
 
+// Vite 8+ resolves tsconfig paths natively (resolve.tsconfigPaths) — the
+// vite-tsconfig-paths plugin is deprecated and redundant.
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  resolve: {
+    tsconfigPaths: true,
+  },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
