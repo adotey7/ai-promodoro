@@ -72,14 +72,23 @@ export function pause(s: TimerState, now: number): TimerState {
   };
 }
 
-/** Abandon the interval (D3: nothing is logged). Phase stays queued. */
-export function reset(s: TimerState): TimerState {
+/** Restart the whole session (D3: nothing is logged): fresh, idle focus, cycle count zeroed. */
+export function reset(): TimerState {
+  return initialState();
+}
+
+/**
+ * Skip past the current interval without logging it (D3) and queue the next
+ * phase: break/long-break → focus, focus → short break. Cycle count intact.
+ */
+export function skip(s: TimerState): TimerState {
   return {
-    ...s,
+    phase: s.phase === "focus" ? "break" : "focus",
     status: "idle",
     endsAt: null,
     remainingMsWhenPaused: null,
     intervalStartedAt: null,
+    focusCount: s.focusCount,
   };
 }
 

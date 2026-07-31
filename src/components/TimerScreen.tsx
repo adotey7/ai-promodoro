@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { ListChecks, Pause, Play, RotateCcw } from "lucide-react";
+import { ListChecks, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   durationFor,
@@ -56,7 +56,7 @@ export function TimerScreen({ durations }: { durations: Durations }) {
     },
     [tickActive],
   );
-  const { state, remaining, startNow, pauseNow, resetNow } = usePomodoro(durations, onLogged);
+  const { state, remaining, startNow, pauseNow, resetNow, skipNow } = usePomodoro(durations, onLogged);
 
   // Spec 005 D2: the start/resume click is the user gesture that unlocks the
   // AudioContext and (once per session) asks for notification permission.
@@ -146,7 +146,7 @@ export function TimerScreen({ durations }: { durations: Durations }) {
         </p>
 
         <div className="flex items-center gap-6">
-          {state.status === "idle" && (
+          {state.status === "idle" ? (
             <Button
               variant="outline"
               aria-label={`Start ${state.phase}`}
@@ -155,17 +155,30 @@ export function TimerScreen({ durations }: { durations: Durations }) {
             >
               <Play className="size-6 translate-x-0.5" />
             </Button>
+          ) : (
+            <Button
+              variant="outline"
+              aria-label={state.status === "running" ? "Pause" : "Resume"}
+              onClick={state.status === "running" ? pauseNow : startWithCues}
+              className="size-16 rounded-full border border-border bg-transparent text-foreground hover:border-muted-foreground hover:bg-muted"
+            >
+              {state.status === "running" ? <Pause className="size-6" /> : <Play className="size-6 translate-x-0.5" />}
+            </Button>
           )}
-          {(state.status === "running" || state.status === "paused") && (
+          {/* reset + skip are always reachable once a session has started, so a
+              queued/running break can be abandoned or skipped without exhausting it */}
+          {(state.status !== "idle" || state.phase !== "focus" || state.focusCount > 0) && (
             <>
-              <Button
-                variant="outline"
-                aria-label={state.status === "running" ? "Pause" : "Resume"}
-                onClick={state.status === "running" ? pauseNow : startWithCues}
-                className="size-16 rounded-full border border-border bg-transparent text-foreground hover:border-muted-foreground hover:bg-muted"
-              >
-                {state.status === "running" ? <Pause className="size-6" /> : <Play className="size-6 translate-x-0.5" />}
-              </Button>
+              {state.phase !== "focus" && (
+                <Button
+                  variant="ghost"
+                  aria-label="Skip to next phase"
+                  onClick={skipNow}
+                  className="text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <SkipForward className="mr-2 size-4" /> skip
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 aria-label="Reset interval"

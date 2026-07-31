@@ -10,6 +10,7 @@ import {
   remainingMs,
   reset,
   restore,
+  skip,
   start,
 } from "./machine";
 
@@ -48,19 +49,59 @@ describe("state machine — spec 001 test list", () => {
     expect(phaseAfter("break", 4)).toBe("focus");
   });
 
-  it("3: reset from running and paused clears without producing a log entry", () => {
+  it("3: reset returns to a fresh idle focus, zeroing the cycle, without producing a log entry", () => {
     let s = start(initialState(), T0, D);
-    s = reset(s);
+    s = reset();
+    expect(s).toEqual(initialState());
     expect(s.status).toBe("idle");
     expect(s.endsAt).toBeNull();
 
     let p = pause(start(initialState(), T0, D), T0 + 5_000);
-    p = reset(p);
+    p = reset();
     expect(p.status).toBe("idle");
     expect(p.remainingMsWhenPaused).toBeNull();
 
+    // reset from a queued/running break gets back to a fresh focus (restart)
+    const broke = complete(start(initialState(), T0, D), T0 + D.focusMs + 1, D)!;
+    expect(broke.state.phase).toBe("break");
+    const restarted = reset();
+    expect(restarted.phase).toBe("focus");
+    expect(restarted.focusCount).toBe(0);
+
     // complete() is the only entry producer; reset never returns one (D3)
-    expect(complete(reset(start(initialState(), T0, D)), T0 + D.focusMs + 1, D)).toBeNull();
+    expect(complete(reset(), T0 + D.focusMs + 1, D)).toBeNull();
+  });
+
+  it("4: skip advances past the current phase without logging (break → focus, focus → break)", () => {
+    // queued break after one completed focus
+    const broke = complete(start(initialState(), T0, D), T0 + D.focusMs + 1, D)!.state;
+    expect(broke.phase).toBe("break");
+    expect(broke.focusCount).toBe(1);
+
+    const skipped = skip(broke);
+    expect(skipped.phase).toBe("focus");
+    expect(skipped.status).toBe("idle");
+    expect(skipped.focusCount).toBe(1); // cycle progress kept
+    expect(skipped.endsAt).toBeNull();
+
+    // long-break → focus too
+    const long = complete(start({ ...initialState(), focusCount: 3 }, T0, D), T0 + D.focusMs + 1, D)!.state;
+    expect(long.phase).toBe("long-break");
+    expect(skip(long).phase).toBe("focus");
+
+    // skip during a running break abandons it and queues focus
+    const running = start(broke, T0, D);
+    const midSkip = skip(running);
+    expect(midSkip.status).toBe("idle");
+    expect(midSkip.phase).toBe("focus");
+
+    // skipping a focus queues a short break without counting it
+    const focusSkip = skip(initialState());
+    expect(focusSkip.phase).toBe("break");
+    expect(focusSkip.focusCount).toBe(0);
+
+    // D3: skip never produces a log entry
+    expect(complete(skip(broke), T0 + D.breakMs + 1, D)).toBeNull();
   });
 
   it("5: endsAt math — remaining derived from clock, clamps at 0", () => {

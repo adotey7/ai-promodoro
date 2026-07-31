@@ -10,6 +10,7 @@ import {
   remainingMs,
   reset,
   restore,
+  skip,
   start,
   type CompletedInterval,
   type Durations,
@@ -89,7 +90,8 @@ export function usePomodoro(
     setState((s) => start(s, t, overrides));
   }, [overrides]);
   const pauseNow = useCallback(() => setState((s) => pause(s, Date.now())), []);
-  const resetNow = useCallback(() => setState((s) => reset(s)), []);
+  const resetNow = useCallback(() => setState(() => reset()), []);
+  const skipNow = useCallback(() => setState((s) => skip(s)), []);
 
-  return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow };
+  return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow, skipNow };
 }
