@@ -4,9 +4,10 @@
 // output is re-validated through parseChatReply before replying.
 
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { generateObject, NoObjectGeneratedError } from "ai";
-import { chatReplySchema, parseChatReply, ParserError } from "@/lib/ai/parser";
+import { Output } from "ai";
+import { chatReplySchema, parseChatReply } from "@/lib/ai/parser";
 import { guardRequest } from "@/lib/guard";
+import { streamObjectResponse } from "@/lib/ai/stream";
 import { z } from "zod";
 
 export const maxDuration = 45;
@@ -60,13 +61,22 @@ export async function POST(req: Request) {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return jsonError(400, "bad_request");
 
-  try {
-    const { object } = await generateObject({
+  // Finding 1: stream the structured reply instead of buffering the whole object.
+  return streamObjectResponse(
+    {
       model: deepseek("deepseek-chat"),
-      schema: chatReplySchema,
+      output: Output.object({
+        schema: chatReplySchema,
+        name: "chat_reply",
+        description: "Either a conversational message or a task proposal.",
+      }),
       system: SYSTEM,
       messages: [
-        ...parsed.data.messages,
+        ...parsed.data.messages.map((m) =>
+          m.role === "assistant"
+            ? { role: "assistant" as const, content: m.content }
+            : { role: "user" as const, content: m.content },
+        ),
         // F2: the plan snapshot rides as the final user turn so the model
         // always answers against ground truth, as json.
         {
@@ -76,16 +86,8 @@ export async function POST(req: Request) {
       ],
       temperature: 0.4,
       abortSignal: AbortSignal.timeout(30_000),
-    });
+    },
     // Second gate — normalize (clamp estimates, assign ids) before the client sees it.
-    return Response.json(parseChatReply(object));
-  } catch (err) {
-    // F3: anything off-contract (SDK validation failure or parser rejection)
-    // is a retryable 422, not a provider outage.
-    if (err instanceof ParserError || err instanceof NoObjectGeneratedError) {
-      return jsonError(422, "ai_off_contract");
-    }
-    const aborted = err instanceof Error && err.name === "AbortError";
-    return jsonError(aborted ? 504 : 502, aborted ? "ai_timeout" : "ai_unavailable");
-  }
+    parseChatReply,
+  );
 }

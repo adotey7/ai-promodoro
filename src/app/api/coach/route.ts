@@ -3,10 +3,11 @@
 // /api/breakdown; output is re-validated through parseInsights before replying.
 
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { generateObject } from "ai";
-import { insightSchema, parseInsights, ParserError } from "@/lib/ai/parser";
+import { Output } from "ai";
+import { insightSchema, parseInsights } from "@/lib/ai/parser";
 import { coachStatsSchema } from "@/lib/coach/stats";
 import { guardRequest } from "@/lib/guard";
+import { streamObjectResponse } from "@/lib/ai/stream";
 
 export const maxDuration = 45;
 
@@ -43,20 +44,17 @@ export async function POST(req: Request) {
   const stats = coachStatsSchema.safeParse((body as { stats?: unknown })?.stats);
   if (!stats.success) return jsonError(400, "bad_request");
 
-  try {
-    const { object } = await generateObject({
+  // Finding 1: stream the structured reply instead of buffering the whole object.
+  return streamObjectResponse(
+    {
       model: deepseek("deepseek-chat"),
-      schema: insightSchema,
+      output: Output.object({ schema: insightSchema, name: "coach_insights" }),
       system: SYSTEM,
       prompt: `My focus stats as json:\n${JSON.stringify(stats.data)}\nReply with json insights now.`,
       temperature: 0.4,
       abortSignal: AbortSignal.timeout(30_000),
-    });
+    },
     // Second gate — same pure parser the client contract is tested against.
-    return Response.json({ kind: "insights", insights: parseInsights(object) });
-  } catch (err) {
-    if (err instanceof ParserError) return jsonError(422, "ai_off_contract");
-    const aborted = err instanceof Error && err.name === "AbortError";
-    return jsonError(aborted ? 504 : 502, aborted ? "ai_timeout" : "ai_unavailable");
-  }
+    (object) => ({ kind: "insights", insights: parseInsights(object) }),
+  );
 }

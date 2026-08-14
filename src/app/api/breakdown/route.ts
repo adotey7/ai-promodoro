@@ -3,9 +3,10 @@
 // server-side through parseBreakdown before reaching the client (NF3).
 
 import { createDeepSeek } from "@ai-sdk/deepseek";
-import { generateObject } from "ai";
-import { breakdownSchema, parseBreakdown, ParserError } from "@/lib/ai/parser";
+import { Output } from "ai";
+import { breakdownSchema, parseBreakdown } from "@/lib/ai/parser";
 import { guardRequest } from "@/lib/guard";
+import { streamObjectResponse } from "@/lib/ai/stream";
 
 export const maxDuration = 45; // platform ceiling; our own abort fires first (NF4)
 
@@ -50,21 +51,18 @@ export async function POST(req: Request) {
       ? `Goal: ${goal}\nMy answers: ${typeof body.answers === "string" ? body.answers.slice(0, 1000) : "(skipped)"}\nEmit the task breakdown now.`
       : `Goal: ${goal}`;
 
-  try {
-    const { object } = await generateObject({
+  // Finding 1: stream the structured reply instead of buffering the whole object.
+  return streamObjectResponse(
+    {
       model: deepseek("deepseek-chat"),
-      schema: breakdownSchema,
+      output: Output.object({ schema: breakdownSchema, name: "breakdown_reply" }),
       system: SYSTEM,
       prompt,
       temperature: 0.3,
       abortSignal: AbortSignal.timeout(30_000), // NF4
-    });
+    },
     // Second gate: even a schema-conforming SDK result gets normalized + clamped
     // through the same pure parser the client contract is tested against.
-    return Response.json(parseBreakdown(object));
-  } catch (err) {
-    if (err instanceof ParserError) return jsonError(422, "ai_off_contract");
-    const aborted = err instanceof Error && err.name === "AbortError";
-    return jsonError(aborted ? 504 : 502, aborted ? "ai_timeout" : "ai_unavailable");
-  }
+    parseBreakdown,
+  );
 }

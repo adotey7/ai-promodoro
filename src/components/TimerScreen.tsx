@@ -67,9 +67,11 @@ export function TimerScreen({ urlDurations }: { urlDurations: Partial<Durations>
   const longBreakEvery = effectiveLongBreakEvery(prefs);
   const scape = prefs.soundscape;
 
+  // Finding 3 — reuse the `prefs` already in scope instead of re-reading
+  // localStorage on every save (the old `loadPrefs()` also never saw updates).
   const savePrefsPatch = useCallback((patch: Partial<Prefs>) => {
-    savePrefs({ ...loadPrefs(), ...patch });
-  }, []);
+    savePrefs({ ...prefs, ...patch });
+  }, [prefs]);
 
   function cycleScape() {
     const idx = scape === null ? -1 : SOUNDSCAPE_IDS.indexOf(scape);

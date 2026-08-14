@@ -15,6 +15,7 @@ const Turnstile = dynamic(() => import("@marsidev/react-turnstile").then((m) => 
   ssr: false,
 });
 import { parseChatReply, parseInsights, parseRecap, ParserError, type Insight } from "@/lib/ai/parser";
+import { readStreamedObject, StreamError } from "@/lib/ai/stream-client";
 import {
   estimateMinutes,
   latestProposalIndex,
@@ -28,6 +29,7 @@ import { computeDayStats, dayKey, type DayStats } from "@/lib/recap/stats";
 import { computeDashboard, type DashboardStats, type DashboardWindow } from "@/lib/stats/dashboard";
 import { StatsPanel } from "@/components/StatsPanel";
 import {
+  getDataVersion,
   loadCoachCache,
   loadLog,
   loadRecapCache,
@@ -55,6 +57,15 @@ const primaryBtn =
   "rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-colors hover:bg-foreground/80 disabled:opacity-40";
 const ghostBtn = "text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40";
 
+// Pre-stream failures (gate/limit/not-configured) still arrive as JSON
+// envelopes; streamed errors arrive as SSE `error` frames instead.
+async function jsonErrorCode(res: Response): Promise<string> {
+  const body: unknown = await res.json().catch(() => null);
+  return typeof body === "object" && body !== null && "error" in body
+    ? String((body as { error: unknown }).error)
+    : "ai_unavailable";
+}
+
 // memo: the parent's timer ticks every second; the dock only re-renders when
 // its own props/state actually change.
 export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTaskId, focusMinutes, onReplace, onToggle, onAttach }: Props) {
@@ -79,6 +90,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(""); // last-sent text, kept hidden so a failed send retries losslessly
+  const [streamPreview, setStreamPreview] = useState<string | null>(null); // Finding 1: progressive model output
   const [appliedIdx, setAppliedIdx] = useState<number>(-1); // D3/F5: which proposal was applied
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +118,10 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   // insights come from cache first and only refresh on an explicit click (D4).
   const [stats, setStats] = useState<CoachStats | null>(null);
   const [cache, setCache] = useState<CoachCache | null>(null);
+  // Finding 4 — cache the coach stats keyed on a cheap identity of the data they
+  // derive from (log/interruption version + plan identity), so a tab re-open
+  // skips re-reading localStorage and recomputing when nothing changed.
+  const coachStatsRef = useRef<{ version: number; goal: string; tasks: Task[]; activeTaskId: string | null; result: CoachStats } | null>(null);
 
   useEffect(() => {
     const c = loadCoachCache();
@@ -114,8 +130,22 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
   useEffect(() => {
     if (view === "coach" && open) {
+      const version = getDataVersion();
+      const prev = coachStatsRef.current;
+      if (
+        prev &&
+        prev.version === version &&
+        prev.goal === goal &&
+        prev.tasks === tasksHavingList &&
+        prev.activeTaskId === activeTaskId
+      ) {
+        setStats(prev.result);
+        return;
+      }
       // Spec 008: interruption log feeds the distraction aggregates (F5).
-      setStats(computeStats(loadLog(), { goal, tasks: tasksHavingList, activeTaskId }, loadInterruptionList()));
+      const result = computeStats(loadLog(), { goal, tasks: tasksHavingList, activeTaskId }, loadInterruptionList());
+      coachStatsRef.current = { version, goal, tasks: tasksHavingList, activeTaskId, result };
+      setStats(result);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
   }, [view, open]);
@@ -125,6 +155,9 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   const [dayStats, setDayStats] = useState<DayStats | null>(null);
   const [recapCache, setRecapCache] = useState<RecapCache | null>(null);
   const todayKey = dayKey(Date.now());
+  // Finding 4 — same identity-keyed cache for the recap aggregates (log version
+  // + day key, since the recap only derives from today's session log).
+  const dayStatsRef = useRef<{ version: number; todayKey: string; result: DayStats } | null>(null);
 
   useEffect(() => {
     const c = loadRecapCache();
@@ -133,11 +166,18 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
 
   useEffect(() => {
     if (view === "recap" && open) {
-      setDayStats(computeDayStats(loadLog()));
+      const version = getDataVersion();
+      const prev = dayStatsRef.current;
+      if (prev && prev.version === version && prev.todayKey === todayKey) {
+        setDayStats(prev.result);
+      } else {
+        const result = computeDayStats(loadLog());
+        dayStatsRef.current = { version, todayKey, result };
+        setDayStats(result);
+      }
       const c = loadRecapCache();
       if (c && c.date === todayKey) setRecapCache(c);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
   }, [view, open, todayKey]);
 
   // Stats dashboard (spec 013 F1): recomputed whenever the tab is opened, and
@@ -145,12 +185,37 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
   // no API call, no cache (D2).
   const [dashStats, setDashStats] = useState<DashboardStats | null>(null);
   const [dashWindow, setDashWindow] = useState<DashboardWindow>(7);
+  // Finding 4 — identity-keyed cache for the dashboard (data version + plan
+  // identity + window + day rollover).
+  const dashStatsRef = useRef<{
+    version: number;
+    goal: string;
+    tasks: Task[];
+    activeTaskId: string | null;
+    dashWindow: DashboardWindow;
+    todayKey: string;
+    result: DashboardStats;
+  } | null>(null);
 
   useEffect(() => {
     if (view === "stats" && open) {
-      setDashStats(
-        computeDashboard(loadLog(), loadInterruptionList(), { goal, tasks: tasksHavingList, activeTaskId }, new Date(), dashWindow),
-      );
+      const version = getDataVersion();
+      const prev = dashStatsRef.current;
+      if (
+        prev &&
+        prev.version === version &&
+        prev.goal === goal &&
+        prev.tasks === tasksHavingList &&
+        prev.activeTaskId === activeTaskId &&
+        prev.dashWindow === dashWindow &&
+        prev.todayKey === todayKey
+      ) {
+        setDashStats(prev.result);
+        return;
+      }
+      const result = computeDashboard(loadLog(), loadInterruptionList(), { goal, tasks: tasksHavingList, activeTaskId }, new Date(), dashWindow);
+      dashStatsRef.current = { version, goal, tasks: tasksHavingList, activeTaskId, dashWindow, todayKey, result };
+      setDashStats(result);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot on view/open transitions is deliberate
   }, [view, open, dashWindow]);
@@ -164,12 +229,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stats: current }),
       });
-      const body: unknown = await res.json();
       if (!res.ok) {
-        const code =
-          typeof body === "object" && body !== null && "error" in body
-            ? String((body as { error: unknown }).error)
-            : "ai_unavailable";
+        const code = await jsonErrorCode(res);
         if (code === "ai_gate_required") {
           setGateNeeded(true);
           return;
@@ -177,12 +238,13 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         setError(code);
         return;
       }
+      const body: unknown = await readStreamedObject(res);
       const insights: Insight[] = parseInsights(body); // client-side gate too
       const next = { generatedAt: Date.now(), insights };
       setCache(next); // F6: failures above never touch the cache
       saveCoachCache(next);
     } catch (err) {
-      setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
+      setError(err instanceof StreamError ? err.code : err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
     } finally {
       setBusy(false);
     }
@@ -197,12 +259,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stats: current }),
       });
-      const body: unknown = await res.json();
       if (!res.ok) {
-        const code =
-          typeof body === "object" && body !== null && "error" in body
-            ? String((body as { error: unknown }).error)
-            : "ai_unavailable";
+        const code = await jsonErrorCode(res);
         if (code === "ai_gate_required") {
           setGateNeeded(true);
           return;
@@ -210,12 +268,13 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         setError(code);
         return;
       }
+      const body: unknown = await readStreamedObject(res);
       const recap = parseRecap(body); // client-side gate too
       const next = { date: dayKey(Date.now()), generatedAt: Date.now(), recap };
       setRecapCache(next); // F5: failures above never touch the cache
       saveRecapCache(next);
     } catch (err) {
-      setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
+      setError(err instanceof StreamError ? err.code : err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
     } finally {
       setBusy(false);
     }
@@ -229,6 +288,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     setPending(text); // hidden copy so a failed send retries losslessly
     setBusy(true);
     setError(null);
+    setStreamPreview("");
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -239,12 +299,8 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
           plan: planSnapshot({ goal, tasks: tasksHavingList, activeTaskId }),
         }),
       });
-      const body: unknown = await res.json();
       if (!res.ok) {
-        const code =
-          typeof body === "object" && body !== null && "error" in body
-            ? String((body as { error: unknown }).error)
-            : "ai_unavailable";
+        const code = await jsonErrorCode(res);
         setThread(thread); // roll the user entry back so retry is lossless
         if (code === "ai_gate_required") {
           setGateNeeded(true);
@@ -253,6 +309,11 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
         setError(code);
         return;
       }
+      // Finding 1: consume the SSE stream — raw deltas render progressively,
+      // but only the completed, re-parsed object is committed to the thread.
+      const body: unknown = await readStreamedObject(res, (delta) =>
+        setStreamPreview((prev) => (prev ?? "") + delta),
+      );
       const reply = parseChatReply(body); // client-side gate too (NF3-style)
       setThread([
         ...next,
@@ -262,10 +323,11 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
       ]);
       setPending(""); // send succeeded — the hidden copy is no longer needed
     } catch (err) {
-      setError(err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
+      setError(err instanceof StreamError ? err.code : err instanceof ParserError ? "ai_off_contract" : "ai_unavailable");
       setThread(thread);
     } finally {
       setBusy(false);
+      setStreamPreview(null);
     }
   }
 
@@ -318,6 +380,9 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
     setAppliedIdx(-1);
     onReplace("", []);
   }
+
+  // Finding 6 — compute once instead of inside the thread `.map()` (was O(n^2)).
+  const latestIdx = latestProposalIndex(thread);
 
   return (
     <div className="fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-3">
@@ -483,7 +548,7 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                       <li key={i} className="self-start">
                         <p className="max-w-[90%] text-sm leading-relaxed text-foreground">{entry.text}</p>
                       </li>
-                    ) : i === appliedIdx || i !== latestProposalIndex(thread) ? (
+                    ) : i === appliedIdx || i !== latestIdx ? (
                       // Applied (or superseded, D3) proposals collapse to a one-line
                       // receipt — the pinned list above already shows the tasks.
                       <li key={i} className="self-stretch">
@@ -536,8 +601,13 @@ export const PlanDock = memo(function PlanDock({ goal, tasksHavingList, activeTa
                   )}
                 </ol>
                 {busy && (
-                  <div className="mt-3 flex items-center gap-2 font-timer text-xs text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" /> thinking
+                  <div className="mt-3 flex items-start gap-2 font-timer text-xs text-muted-foreground">
+                    <Loader2 className="mt-px size-3.5 shrink-0 animate-spin" />
+                    {streamPreview ? (
+                      <p className="max-h-24 w-full overflow-y-auto whitespace-pre-wrap break-words opacity-70">{streamPreview}</p>
+                    ) : (
+                      <span>thinking</span>
+                    )}
                   </div>
                 )}
               </div>
