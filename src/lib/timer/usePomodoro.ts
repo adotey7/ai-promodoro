@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { appendLog, loadPrefs, loadState, onPrefsChange, saveState } from "@/lib/storage";
 import { swCancelCue, swScheduleCue } from "@/lib/sw";
 import { shouldScapePlay, setScapeVolume, startScape, stopScape } from "@/lib/soundscape/engine";
 import {
   autoPauseEnabled,
-  HIDDEN_GRACE_MS,
   IDLE_PAUSE_MS,
   setupIdleDetection,
   shouldPauseHidden,
@@ -29,19 +28,43 @@ import {
 
 const TICK_MS = 250;
 
+// Finding 2 — stable snapshots for useSyncExternalStore. The server snapshot is
+// the idle default (localStorage is client-only); the client snapshot reads the
+// persisted state exactly once and caches it, so no per-render localStorage I/O.
+const EMPTY_SUBSCRIBE = () => () => {};
+const SERVER_TIMER_STATE = initialState();
+
 export function usePomodoro(
   overrides: Durations = DEFAULT_DURATIONS,
   onEntry?: (entry: CompletedInterval) => void, // spec 002 F6: tasks tick on logged focus
   opts: { longBreakEvery?: number; autoPause?: boolean } = {},
 ) {
   const { longBreakEvery, autoPause } = opts;
-  const [state, setState] = useState<TimerState>(initialState);
   const [now, setNow] = useState(() => Date.now());
   // The last *displayed* whole second of remaining time. The interval keeps a
   // 250ms completion check, but re-renders only happen when the number the user
   // sees actually flips (1 Hz instead of 4 Hz).
   const lastShownSec = useRef<number | null>(null);
   const hydrated = useRef(false);
+
+  // Finding 2: hydration-safe single read. useSyncExternalStore renders the
+  // idle default on the server and the persisted value on the client's very
+  // first commit (no idle→restored flash, no hydration mismatch). Local actions
+  // then take over via `localState`.
+  const restoreCacheRef = useRef<{ state: TimerState; entry: CompletedInterval | null } | null>(null);
+  const hydratedState = useSyncExternalStore(
+    EMPTY_SUBSCRIBE,
+    () => {
+      if (restoreCacheRef.current === null) {
+        const { state: restored, entry } = restore(loadState(), Date.now(), overrides, longBreakEvery);
+        restoreCacheRef.current = { state: restored, entry };
+      }
+      return restoreCacheRef.current.state;
+    },
+    () => SERVER_TIMER_STATE,
+  );
+  const [localState, setLocalState] = useState<TimerState | null>(null);
+  const state = localState ?? hydratedState;
   const onEntryRef = useRef(onEntry);
   // Refs are written in effects (never during render) so the interval always
   // reads the committed state — React StrictMode (dev) double-invokes updaters,
@@ -53,6 +76,16 @@ export function usePomodoro(
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  // Resolves functional updates against the committed state and promotes the
+  // store to local state on the first user action. `stateRef` (a ref) supplies
+  // the committed value so the updater never sees a null local override.
+  const setState = useCallback((update: TimerState | ((prev: TimerState) => TimerState)) => {
+    setLocalState((cur) => {
+      const prev = cur ?? stateRef.current;
+      return typeof update === "function" ? update(prev) : update;
+    });
+  }, []);
 
   // Spec 009 F1/F2 — the away-pause state machine. `hiddenAt` is checked on
   // each 250ms tick (no setTimeout, no extra scheduling) and the pause uses the
@@ -91,30 +124,31 @@ export function usePomodoro(
   useEffect(() => onPrefsChange(() => setPrefsVersion((v) => v + 1)), []);
 
   useEffect(() => {
-    if (!hydrated.current) return;
     // Spec 012 F5 — apply the stored volume live on any prefs change, then
     // re-evaluate the bed (the volume effect and the play/stop effect share
-    // this one version-bump trigger).
-    setScapeVolume(loadPrefs().scapeVolume ?? 1);
+    // this one version-bump trigger). No `hydrated` guard: state is restored
+    // during render (useSyncExternalStore), so this must run on the first
+    // commit to auto-resume a reloaded running focus.
+    const prefs = loadPrefs();
+    setScapeVolume(prefs.scapeVolume ?? 1);
     if (shouldScapePlay(state, isHidden)) {
-      startScape(loadPrefs().soundscape);
+      startScape(prefs.soundscape);
     } else {
       stopScape();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, isHidden, prefsVersion]);
 
-  // F7/D5: restore persisted state after mount (server render always shows `initial`).
+  // F7/D5: the interval that completed while the page was closed is logged and
+  // ticked once on mount. The state itself is already restored by
+  // useSyncExternalStore above; only the side effect lives here.
   useEffect(() => {
     if (hydrated.current) return; // StrictMode replays this effect in dev
-    const { state: restored, entry } = restore(loadState(), Date.now(), overrides, longBreakEvery);
+    hydrated.current = true;
+    const entry = restoreCacheRef.current?.entry ?? null;
     if (entry) {
       appendLog(entry); // interval completed while the page was closed
       onEntryRef.current?.(entry);
     }
-    hydrated.current = true;
-    setState(restored);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -165,7 +199,7 @@ export function usePomodoro(
       }
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [overrides, longBreakEvery, autoPause]);
+  }, [overrides, longBreakEvery, autoPause, setState]);
 
   const startNow = useCallback(() => {
     // Use one fresh clock sample for both endsAt and the render `now`, so the
@@ -197,7 +231,7 @@ export function usePomodoro(
         if (handle) idleHandleRef.current = handle;
       });
     }
-  }, [overrides, autoPause]);
+  }, [overrides, autoPause, setState]);
 
   // Spec 012 F4 — toggling auto-pause off live must also stop an already-wired
   // Idle Detector (and vice-versa, the start gesture re-requests it).
@@ -207,12 +241,12 @@ export function usePomodoro(
       idleHandleRef.current = null;
     }
   }, [autoPause]);
-  const pauseNow = useCallback(() => setState((s) => pause(s, Date.now())), []);
+  const pauseNow = useCallback(() => setState((s) => pause(s, Date.now())), [setState]);
   const resetNow = useCallback(() => {
     setAwayPaused(false);
     setState(() => reset());
-  }, []);
-  const skipNow = useCallback(() => setState((s) => skip(s)), []);
+  }, [setState]);
+  const skipNow = useCallback(() => setState((s) => skip(s)), [setState]);
 
   return { state, remaining: remainingMs(state, now, overrides), startNow, pauseNow, resetNow, skipNow, awayPaused };
 }

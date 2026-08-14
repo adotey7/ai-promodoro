@@ -75,6 +75,14 @@ interface Backend {
 // In-memory fallback keeps Node/test environments working (no localStorage there).
 let memory: Record<string, string> = {};
 
+// Finding 4 — a monotonically increasing identity for the data the stats panels
+// derive from (session log + interruptions). Consumers key memoization on this
+// so a tab re-open skips re-reading + recomputing when nothing changed.
+let dataVersion = 0;
+export function getDataVersion(): number {
+  return dataVersion;
+}
+
 function backend(): Backend {
   if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
   return {
@@ -100,6 +108,7 @@ export function appendLog(entry: CompletedInterval): SessionLogEntry {
   const log = loadLog();
   log.push(full);
   backend().setItem(LOG_KEY, JSON.stringify(log));
+  dataVersion++;
   return full;
 }
 
@@ -146,6 +155,7 @@ export function loadInterruptions(): unknown {
 
 export function saveInterruptions(list: Interruption[]): void {
   backend().setItem(INTERRUPTIONS_KEY, JSON.stringify(list));
+  dataVersion++;
 }
 
 const SOUNDSCAPES: readonly SoundscapeId[] = ["coffee", "dusk", "study"];
